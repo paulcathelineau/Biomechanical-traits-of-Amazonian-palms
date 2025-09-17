@@ -1,6 +1,7 @@
 # ===================================================================
 # 1. Charger les packages nécessaires
 # ===================================================================
+
 library(dplyr)
 library(ggplot2)
 library(FactoMineR)
