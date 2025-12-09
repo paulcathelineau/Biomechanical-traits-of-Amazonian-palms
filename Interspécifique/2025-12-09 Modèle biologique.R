@@ -1,6 +1,18 @@
-################################################################################
-# Librairies et répertoire de travail
-################################################################################
+# ----------------------------------------------------------------------------
+# Auteur : Paul Cathelineau
+# Date : 09-12-2025
+# Objectifs :
+#   - Analyser les données biomécaniques traits par traits
+#     - Analyse par composante principale (PCA) et matrice de covariance
+#   - Analyse des modèles biologique :
+#     - MOE : Module d'élasticité longitudinale
+#     - UTS : Ultimate tensile strength
+#     - Sauvegarde modele global rds
+# ----------------------------------------------------------------------------
+
+
+# Librairies --------------------------------------------------------------
+
 library(tidyverse)
 library(readxl)
 library(janitor)
@@ -21,9 +33,7 @@ xls_file <- "2025-10-06 Biomechanics data.xlsx"
 diag_out_dir <- file.path(getwd(), "cache", "lmer_diagnostics")
 dir.create(diag_out_dir, recursive = TRUE, showWarnings = FALSE)
 
-################################################################################
-# Import et mise en forme des données
-################################################################################
+# Import et mise en forme des données -------------------------------------
 
 morpho  <- read_excel(xls_file, sheet = 1) |> clean_names()
 biomech <- read_excel(xls_file, sheet = 2) |> clean_names()
@@ -48,10 +58,6 @@ df <- biomech2 |>
   ) |>
   select(sample_id, base_id, replica, everything())
 
-################################################################################
-# Sélection des variables pour l'ACP
-################################################################################
-
 # Variables d'intérêt
 vars_for_pca <- c(
   # "weight",
@@ -75,9 +81,8 @@ palm <- df |> drop_na(all_of(vars_for_pca))
 palm_numeric <- palm |> select(all_of(vars_for_pca))
 rownames(palm_numeric) <- paste0("ID_", seq_len(nrow(palm_numeric)))
 
-################################################################################
-# ACP
-################################################################################
+
+# ACP ---------------------------------------------------------------------
 
 pca <- PCA(palm_numeric, scale.unit = TRUE, graph = FALSE)
 n_total <- nrow(palm_numeric)
@@ -137,9 +142,8 @@ fviz_pca_var(pca,
 
 
 
-################################################################################
-# Corrplot simple des 8 variables
-################################################################################
+# Corrplot ----------------------------------------------------------------
+
 op <- par(cex = 1.3)
 chart.Correlation(
   palm_numeric,
@@ -155,9 +159,9 @@ cor(df[, c("weight","width","thickness","density","ultimate_tensile_strength")],
 mod_vif <- lm(young_modulus ~ weight + width + thickness + density + ultimate_tensile_strength, data = df)
 car::vif(mod_vif)
 
-################################################################################
-# Modèle biologique MOE
-################################################################################
+
+# Modèle biologique MOE ---------------------------------------------------
+
 df <- df |>
   mutate(
     area = width * thickness,
@@ -237,9 +241,9 @@ ggplot() +
     panel.grid.minor = element_blank()
   )
 
-################################################################################
-# Modèle biologique UTS
-################################################################################
+
+# Modèle biologique UTS ---------------------------------------------------
+
 df <- df |>
   mutate(
     across(c(density, area, aspect_ratio), ~ scale(.)[,1])

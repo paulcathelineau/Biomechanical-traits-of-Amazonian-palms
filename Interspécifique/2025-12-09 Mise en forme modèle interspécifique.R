@@ -1,6 +1,6 @@
 # ----------------------------------------------------------------------------
 # Auteur : Paul Cathelineau
-# Date : 29-10-2025
+# Date : 09-12-2025
 # Objectifs :
 #   - Analyser les données biomécaniques
 #   - Analyse des modèles LMM :
@@ -10,9 +10,7 @@
 # ----------------------------------------------------------------------------
 
 
-################################################################################
-# Librairies et répertoire de travail
-################################################################################
+# Librairies --------------------------------------------------------------
 library(tidyverse)
 library(readxl)
 library(janitor)
@@ -27,10 +25,8 @@ xls_file <- "2025-10-06 Biomechanics data.xlsx"
 diag_out_dir <- file.path(getwd(), "interspe_lmer_diagnostics")
 dir.create(diag_out_dir, recursive = TRUE, showWarnings = FALSE)
 
-################################################################################
-# Import et mise en forme des données
-################################################################################
 
+# Import et mise en forme des données -------------------------------------
 morpho <- read_excel(xls_file, sheet = 1) |> clean_names()
 biomech <- read_excel(xls_file, sheet = 2) |> clean_names()
 
@@ -54,18 +50,17 @@ df <- biomech2 |>
   ) |>
   dplyr::select(sample_id, base_id, replica, everything())
 
-################################################################################
-# Fonctions utilitaires
-################################################################################
+
+# Fonctions utilitaires ---------------------------------------------------
+
 `%||%` <- function(a, b) if (!is.null(a)) a else b
 
 .cooks_threshold <- function(n_groups) {
   ifelse(is.na(n_groups) || n_groups <= 0, Inf, 4/n_groups)
 }
 
-################################################################################
-# Diagnostic LMM : plot combiné, homoscédasticité, outliers
-################################################################################
+
+# Diagnostic LMM : plot combiné, homoscédasticité, outliers ---------------
 
 diagnostic <- function(df_all, response, out_dir = diag_out_dir) {
   stopifnot(response %in% names(df_all))
@@ -285,9 +280,8 @@ diagnostic <- function(df_all, response, out_dir = diag_out_dir) {
 }
 
 
-################################################################################
-# Boucle sur les variables réponse
-################################################################################
+
+# Main code ---------------------------------------------------------------
 responses <- c(
   "ultimate_tensile_strength",
   "maximal_deformation",
@@ -319,9 +313,7 @@ readr::write_csv(diag_tbl, diag_index_csv)
 print(diag_tbl)
 cat("\nIndex écrit dans : ", diag_index_csv, "\n", sep = "")
 
-################################################################################
-# RDS GLOBAL : tous les modèles lmer dans un seul fichier
-################################################################################
+# Création fichier rds purgé ----------------------------------------------
 
 # Récupérer les modèles dans une liste
 all_models <- purrr::map(diag_index, "model")
