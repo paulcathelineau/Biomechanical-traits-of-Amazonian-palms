@@ -1,0 +1,27 @@
+{
+    "id": "C8B62D2D",
+    "path": "E:/R/04082025_MAIN_QII/R/Analysis_main_QII/Spatial/2025-12-03 Mise en forme modèle spatial.R",
+    "project_path": "Spatial/2025-12-03 Mise en forme modèle spatial.R",
+    "type": "r_source",
+    "hash": "0",
+    "contents": "",
+    "dirty": false,
+    "created": 1764789609403.0,
+    "source_on_save": false,
+    "relative_order": 7,
+    "properties": {
+        "tempName": "Untitled1",
+        "source_window_id": "",
+        "Source": "Source",
+        "cursorPosition": "55,0",
+        "scrollLine": "21"
+    },
+    "folds": "23|80|47|0|\n65|80|79|0|\n82|80|95|0|\n98|80|112|0|\n115|80|150|0|\n153|80|198|0|\n201|80|311|0|\n",
+    "lastKnownWriteTime": 1764856447,
+    "encoding": "UTF-8",
+    "collab_server": "",
+    "source_window": "",
+    "last_content_update": 1764879000995,
+    "read_only": false,
+    "read_only_alternatives": []
+}
