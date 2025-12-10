@@ -12,11 +12,12 @@ Biomechanical data are available here : [Dépôt](https://zenodo.org/records/172
 
 ## Architecture
 ```
-mon_projet/
+mon_projet/                          # Nommer le projet à redéfinir ensuite dans les fichiers main...
 │
-├── Data/
-│ ├── raw/
-│ └── processed/
+├── Data/                            # 2025-10-06 Biomechanics data.xlsx à télécharger sur zenodo (cf Dépôt)
+│ ├── interspe_lmer_diagnostics/     # Nommer le projet à redéfinir ensuite dans les fichiers main...
+│ └── intraspe_lmer_diagnostics/
+│ └── spatial_lmer_diagnostics/
 │
 ├── R/
 │ ├── Analysis_main_QII/
