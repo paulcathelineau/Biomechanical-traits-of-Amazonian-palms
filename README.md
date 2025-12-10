@@ -28,8 +28,8 @@ my_project/                          # Your project name, redefine it then in th
 │
 ├── Out/             
 │ ├── intraspe_lmer/                 # Main code for each part (inter- intraspecific and spatial)
-│ │   ├── interspe_lmer/
-│ │   └── spatial/  
+│ │   ├── diagnostics/               # Diagnostics of selected models in .txt files (KS test, dispersion, outliers)
+│ │   └── models/  
 │ └── interspe_lmer/
 │
 └── docs/
