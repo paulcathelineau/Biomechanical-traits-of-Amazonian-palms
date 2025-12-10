@@ -15,22 +15,26 @@ Biomechanical data are available here : [Dépôt](https://zenodo.org/records/172
 my_project/                          # Your project name, redefine it then in the main code
 │
 ├── Data/                            # 2025-10-06 Biomechanics data.xlsx avalaible on zenodo (cf Dépôt)
-│ ├── interspe_lmer_diagnostics/     # Models diagnostics, heteroscedasticity, uniformity, outliers
+│ ├── interspe_lmer_diagnostics/       # Models diagnostics, heteroscedasticity, uniformity, outliers
 │ └── intraspe_lmer_diagnostics/     
 │ └── spatial_lmer_diagnostics/      
 │
 ├── R/                               
 │ ├── Analysis_main_QII/             # Main code for each part (inter- intraspecific and spatial)
-│   ├── intraspecific/               # utils for the main code with (1-prep_data, 2-diagnostic, 3-models_analysis and 4-figures)
+│   ├── intraspecific/                 # utils for the main code with (1-prep_data, 2-diagnostic, 3-models_analysis and 4-figures)
 │   ├── interspecific/
 │   └── spatial/
 │
 │
 ├── Out/             
 │ ├── intraspe_lmer/                 # Main code for each part (inter- intraspecific and spatial)
-│ │   ├── diagnostics/               # Diagnostics of selected models in .txt files (KS test, dispersion, outliers)
-│ │   └── models/  
-│ └── interspe_lmer/
+│ │   ├── diagnostics/                 # Diagnostics of selected models in .txt files (KS test, dispersion, outliers)
+│ │   └── model_tests/                      # table of selected models and post-hoc analyses in .csv files and table in .png files
+│ │       ├── BOXPLOTS_SITE/             # Boxplots of site model
+│ │       ├── PLOTS_ONT/                 # Plots of ontogeny model
+│ │       ├── PLOTS_BOTH/                # Plots of ontogeny and site model
+│ │       └── PLOTS_FULL/                # Plots of interaction between ontogeny and site model     
+│ └── interspe_lmer/                   # Table of post-hoc analyse in .png files and plots of each variables
 │
 └── docs/
 ```
