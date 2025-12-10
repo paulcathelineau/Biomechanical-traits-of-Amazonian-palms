@@ -15,6 +15,8 @@ Biomechanical data are available here : [Dépôt](https://zenodo.org/records/172
 ```
 my_project/ # Your project name, redefine it in the main code
 │
+├── Analysis_main_QII.Rproj     ← racine du projet
+│
 ├── Data/ # Input biomechanical data (Excel file from Zenodo)
 │ ├── interspe_lmer_diagnostics/ # Diagnostics for interspecific LMM models
 │ ├── intraspe_lmer_diagnostics/ # Diagnostics for intraspecific LMM models
@@ -45,7 +47,9 @@ my_project/ # Your project name, redefine it in the main code
 ```
 
 ## Utilisation
+Local installation highly recommended
+
 
 ```bash
-git clone https://github.com/ton-utilisateur/ton-projet.git
+git clone https://github.com/paulcathelineau/Analysis_main_QII/.git
 cd ton-projet
