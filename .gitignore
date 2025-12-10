@@ -32,5 +32,16 @@ tmp/
 
 # Archives personnelles
 ARCHIVES/
+Archives/
 A modifier.R
 A retenir.R
+
+# Fichiers à télécharger
+2025-10-06 Biomechanics data.xlsx
+
+# Dossiers à créer
+interspe_lmer_diagnostics/
+intraspe_lmer_diagnostics/
+spatial_lmer_diagnostics/
+interspe_lmer/
+intraspe_lmer/

@@ -1,0 +1,24 @@
+Variable	Résumé	Interprétation
+young_modulus	✅ positive_only = TRUE → valeurs toutes > 0
+✅ skewness = 0.77 → légère asymétrie positive (ok pour Gamma)
+⚠️ testUniformity p = 0.0521 ≈ limite mais > 0.05
+✅ testDispersion p = 0.10 → ok
+❌ testOutliers p = 0.0000056 → présence forte d’outliers selon DHARMa	→ Non éligible strictement (outliers très significatifs) mais globalement forme Gamma plausible ; il faudra traiter ou downweight les points aberrants avant de refitter.
+
+specific_modulus	✅ toutes valeurs > 0
+⚠️ skewness = 1.11 → asymétrie forte (ok pour Gamma)
+❌ Uniformity p = 4.4e-7 → distribution simulée ≠ théorique
+✅ Dispersion p = 0.73
+❌ Outliers p = 1.1e-9	→ Très clairement non Gamma : la distribution des résidus n’est pas uniforme et les outliers dominent. Transformation (log, sqrt, Box-Cox) recommandée.
+
+density	✅ valeurs > 0
+⚠️ skewness = 0.46 → quasi symétrique (un peu faible pour Gamma)
+❌ Uniformity p = 0.0493 ≈ seuil critique
+❌ Dispersion p = 0.024
+❌ Outliers p = 0.0051	→ Non Gamma : résidus non uniformes et sur-/sous-dispersion. Modèle normal ou log-normal plus approprié.
+
+ultimate_tensile_strength	✅ valeurs > 0
+⚠️ skewness = 0.67 → légère asymétrie ok
+✅ Uniformity p = 0.105
+❌ Dispersion p = 0.022
+⚠️ Outliers p = 0.0413 → juste sous 0.05

@@ -1,0 +1,272 @@
+
+=== Density ===
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: log_density ~ species + (1 | base_id)
+   Data: df_d
+
+REML criterion at convergence: -371.7
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.6442 -0.5129  0.0435  0.5585  3.6322 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.02036  0.1427  
+ Residual             0.03146  0.1774  
+Number of obs: 1552, groups:  base_id, 543
+
+Fixed effects:
+                   Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)         6.19363    0.01784 526.31250 347.260  < 2e-16 ***
+speciesbataua      -0.09088    0.02471 524.91490  -3.678  0.00026 ***
+speciesoleracea    -0.24750    0.02494 521.47539  -9.925  < 2e-16 ***
+speciesparamaca    -0.44917    0.02362 523.52055 -19.015  < 2e-16 ***
+speciessciophilum  -0.52608    0.02515 526.97849 -20.921  < 2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) spcsbt spcslr spcspr
+speciesbata -0.722                     
+speciesolrc -0.715  0.516              
+speciesprmc -0.755  0.545  0.540       
+specsscphlm -0.709  0.512  0.507  0.536
+
+=== Maximal_deformation ===
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: maximal_deformation ~ species + (1 | base_id)
+   Data: df_md
+
+REML criterion at convergence: -14569.7
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.5140 -0.5615 -0.0131  0.5598  2.8796 
+
+Random effects:
+ Groups   Name        Variance  Std.Dev.
+ base_id  (Intercept) 3.173e-06 0.001781
+ Residual             2.870e-06 0.001694
+Number of obs: 1553, groups:  base_id, 542
+
+Fixed effects:
+                    Estimate Std. Error         df t value Pr(>|t|)    
+(Intercept)        9.327e-03  2.054e-04  5.282e+02  45.413  < 2e-16 ***
+speciesbataua      1.437e-03  2.862e-04  5.323e+02   5.021 7.04e-07 ***
+speciesoleracea   -2.336e-03  2.873e-04  5.224e+02  -8.132 3.10e-15 ***
+speciesparamaca   -1.974e-03  2.720e-04  5.246e+02  -7.256 1.45e-12 ***
+speciessciophilum -3.616e-03  2.892e-04  5.261e+02 -12.503  < 2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) spcsbt spcslr spcspr
+speciesbata -0.718                     
+speciesolrc -0.715  0.513              
+speciesprmc -0.755  0.542  0.540       
+specsscphlm -0.710  0.510  0.508  0.536
+
+=== Young_modulus ===
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: log_young_modulus ~ species + (1 | base_id)
+   Data: df_y
+
+REML criterion at convergence: 467.3
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-4.2988 -0.4989  0.0484  0.5237  3.2202 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.03921  0.1980  
+ Residual             0.05228  0.2286  
+Number of obs: 1555, groups:  base_id, 543
+
+Fixed effects:
+                   Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)         7.83901    0.02403 527.05521 326.189  < 2e-16 ***
+speciesbataua      -0.28844    0.03339 529.94540  -8.638  < 2e-16 ***
+speciesoleracea     0.05281    0.03366 524.30704   1.569    0.117    
+speciesparamaca    -0.32648    0.03192 528.79701 -10.228  < 2e-16 ***
+speciessciophilum  -0.14388    0.03393 529.47057  -4.241 2.63e-05 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) spcsbt spcslr spcspr
+speciesbata -0.720                     
+speciesolrc -0.714  0.514              
+speciesprmc -0.753  0.542  0.538       
+specsscphlm -0.708  0.510  0.506  0.533
+
+=== UTS ===
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: log_ultimate_tensile_strength ~ species + (1 | base_id)
+   Data: df_u
+
+REML criterion at convergence: 647.7
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.6351 -0.5222  0.0441  0.5640  3.2228 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.04974  0.2230  
+ Residual             0.05653  0.2378  
+Number of obs: 1556, groups:  base_id, 541
+
+Fixed effects:
+                   Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)         3.11063    0.02651 523.27618 117.325  < 2e-16 ***
+speciesbataua      -0.23446    0.03684 526.01516  -6.365 4.27e-10 ***
+speciesoleracea    -0.12802    0.03709 522.31328  -3.451 0.000603 ***
+speciesparamaca    -0.47460    0.03513 523.78616 -13.512  < 2e-16 ***
+speciessciophilum  -0.58877    0.03739 527.22559 -15.749  < 2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) spcsbt spcslr spcspr
+speciesbata -0.720                     
+speciesolrc -0.715  0.514              
+speciesprmc -0.755  0.543  0.540       
+specsscphlm -0.709  0.510  0.507  0.535
+[[1]]
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: log_density ~ species + (1 | base_id)
+   Data: df_d
+
+REML criterion at convergence: -371.7
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.6442 -0.5129  0.0435  0.5585  3.6322 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.02036  0.1427  
+ Residual             0.03146  0.1774  
+Number of obs: 1552, groups:  base_id, 543
+
+Fixed effects:
+                   Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)         6.19363    0.01784 526.31250 347.260  < 2e-16 ***
+speciesbataua      -0.09088    0.02471 524.91490  -3.678  0.00026 ***
+speciesoleracea    -0.24750    0.02494 521.47539  -9.925  < 2e-16 ***
+speciesparamaca    -0.44917    0.02362 523.52055 -19.015  < 2e-16 ***
+speciessciophilum  -0.52608    0.02515 526.97849 -20.921  < 2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) spcsbt spcslr spcspr
+speciesbata -0.722                     
+speciesolrc -0.715  0.516              
+speciesprmc -0.755  0.545  0.540       
+specsscphlm -0.709  0.512  0.507  0.536
+
+[[2]]
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: maximal_deformation ~ species + (1 | base_id)
+   Data: df_md
+
+REML criterion at convergence: -14569.7
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.5140 -0.5615 -0.0131  0.5598  2.8796 
+
+Random effects:
+ Groups   Name        Variance  Std.Dev.
+ base_id  (Intercept) 3.173e-06 0.001781
+ Residual             2.870e-06 0.001694
+Number of obs: 1553, groups:  base_id, 542
+
+Fixed effects:
+                    Estimate Std. Error         df t value Pr(>|t|)    
+(Intercept)        9.327e-03  2.054e-04  5.282e+02  45.413  < 2e-16 ***
+speciesbataua      1.437e-03  2.862e-04  5.323e+02   5.021 7.04e-07 ***
+speciesoleracea   -2.336e-03  2.873e-04  5.224e+02  -8.132 3.10e-15 ***
+speciesparamaca   -1.974e-03  2.720e-04  5.246e+02  -7.256 1.45e-12 ***
+speciessciophilum -3.616e-03  2.892e-04  5.261e+02 -12.503  < 2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) spcsbt spcslr spcspr
+speciesbata -0.718                     
+speciesolrc -0.715  0.513              
+speciesprmc -0.755  0.542  0.540       
+specsscphlm -0.710  0.510  0.508  0.536
+
+[[3]]
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: log_young_modulus ~ species + (1 | base_id)
+   Data: df_y
+
+REML criterion at convergence: 467.3
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-4.2988 -0.4989  0.0484  0.5237  3.2202 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.03921  0.1980  
+ Residual             0.05228  0.2286  
+Number of obs: 1555, groups:  base_id, 543
+
+Fixed effects:
+                   Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)         7.83901    0.02403 527.05521 326.189  < 2e-16 ***
+speciesbataua      -0.28844    0.03339 529.94540  -8.638  < 2e-16 ***
+speciesoleracea     0.05281    0.03366 524.30704   1.569    0.117    
+speciesparamaca    -0.32648    0.03192 528.79701 -10.228  < 2e-16 ***
+speciessciophilum  -0.14388    0.03393 529.47057  -4.241 2.63e-05 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) spcsbt spcslr spcspr
+speciesbata -0.720                     
+speciesolrc -0.714  0.514              
+speciesprmc -0.753  0.542  0.538       
+specsscphlm -0.708  0.510  0.506  0.533
+
+[[4]]
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: log_ultimate_tensile_strength ~ species + (1 | base_id)
+   Data: df_u
+
+REML criterion at convergence: 647.7
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.6351 -0.5222  0.0441  0.5640  3.2228 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.04974  0.2230  
+ Residual             0.05653  0.2378  
+Number of obs: 1556, groups:  base_id, 541
+
+Fixed effects:
+                   Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)         3.11063    0.02651 523.27618 117.325  < 2e-16 ***
+speciesbataua      -0.23446    0.03684 526.01516  -6.365 4.27e-10 ***
+speciesoleracea    -0.12802    0.03709 522.31328  -3.451 0.000603 ***
+speciesparamaca    -0.47460    0.03513 523.78616 -13.512  < 2e-16 ***
+speciessciophilum  -0.58877    0.03739 527.22559 -15.749  < 2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) spcsbt spcslr spcspr
+speciesbata -0.720                     
+speciesolrc -0.715  0.514              
+speciesprmc -0.755  0.543  0.540       
+specsscphlm -0.709  0.510  0.507  0.535
+

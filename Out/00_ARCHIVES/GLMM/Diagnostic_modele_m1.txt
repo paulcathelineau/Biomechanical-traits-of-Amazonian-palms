@@ -1,0 +1,44 @@
+📊 Diagnostic pour ultimate_tensile_strength:
+  → DHARMa KS Uniformité  p = 0.019
+  → DHARMa Dispersion     p = 0.936
+  → DHARMa Outliers        p = 0.0051
+  → Seuil Cook’s = 0.007 | Groupes influents : 0
+------------------------------------------------------------
+
+📊 Diagnostic pour maximal_deformation:
+  → DHARMa KS Uniformité  p = 0.3425
+  → DHARMa Dispersion     p = 0.84
+  → DHARMa Outliers        p = 4e-04
+  → Seuil Cook’s = 0.007 | Groupes influents : 0
+------------------------------------------------------------
+
+📊 Diagnostic pour young_modulus:
+  → DHARMa KS Uniformité  p = 1e-04
+  → DHARMa Dispersion     p = 0.884
+  → DHARMa Outliers        p = 4e-04
+  → Seuil Cook’s = 0.007 | Groupes influents : 0
+------------------------------------------------------------
+
+📊 Diagnostic pour specific_modulus:
+  → DHARMa KS Uniformité  p = 0
+  → DHARMa Dispersion     p = 0.942
+  → DHARMa Outliers        p = 0
+  → Seuil Cook’s = 0.007 | Groupes influents : 0
+------------------------------------------------------------
+
+📊 Diagnostic pour density:
+  → DHARMa KS Uniformité  p = 0.0272
+  → DHARMa Dispersion     p = 0.9
+  → DHARMa Outliers        p = 4e-04
+  → Seuil Cook’s = 0.007 | Groupes influents : 0
+------------------------------------------------------------
+
+| Variable                      | KS Uniformité (p) | Dispersion (p) | Outliers (p) | Cook’s | Interprétation                                                                                                                                                           |
+| ----------------------------- | ----------------- | -------------- | ------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **ultimate_tensile_strength** | 0.019             | 0.936          | 0.0051       | 0      | ⚠️ Léger écart à la loi uniforme + outliers significatifs → quelques valeurs extrêmes (très fortes ou très faibles) mais variance correcte.                              |
+| **maximal_deformation**       | 0.3425            | 0.84           | 0.0004       | 0      | ✅ Uniformité correcte, bonne dispersion, mais outliers très significatifs → quelques points isolés tirent vers les extrêmes.                                             |
+| **young_modulus**             | 0.0001            | 0.884          | 0.0004       | 0      | ⚠️ Distribution non uniforme et outliers → probablement une asymétrie forte (log-normalité non respectée). Transformation log utile.                                     |
+| **specific_modulus**          | ≈0                | 0.942          | 0            | 0      | 🚨 Très forte non-uniformité et outliers → variable la plus problématique (valeurs extrêmes et distribution très dissymétrique).
+												Transformation log quasi indispensable. |
+
+| **density**                  | 0.0272            | 0.9            | 0.0004       | 0      | ⚠️ Légère non-uniformité + outliers → quelques valeurs atypiques mais globalement modèle stable.                                                                         |
