@@ -3,6 +3,7 @@ Code R to analyse the data of the main QII from the thesis 'Inter and intra-spec
 
 ## Tables des matières
 - [Data](#Data)
+- [Architecture](#Architecture)
 - [Utilisation](#utilisation)
 - [Contribuer](#contribuer)
 - [Licence](#licence)
@@ -35,8 +36,6 @@ my_project/                          # Your project name, redefine it then in th
 │ │       ├── PLOTS_BOTH/                # Plots of ontogeny and site model
 │ │       └── PLOTS_FULL/                # Plots of interaction between ontogeny and site model     
 │ └── interspe_lmer/                   # Table of post-hoc analyse in .png files and plots of each variables
-│
-└── docs/
 ```
 
 ```bash
