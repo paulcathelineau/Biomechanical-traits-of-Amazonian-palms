@@ -385,38 +385,48 @@ run_cld_contrasts <- function(df_all_species, variables, results, add_ont, speci
       
       # Fit modèle
       m <- tryCatch(lmer(f_use, df_sp, REML = TRUE), error = function(e) NULL)
-      if (is.null(m)) next
+      if (is.null(m)) {
+        message("Échec du modèle pour l'espèce ", sp_code, " et la variable ", varname)
+        next
+      }
       
       # EMMeans
       em <- tryCatch(emmeans(m, ~ site), error = function(e) NULL)
-      if (is.null(em)) next
+      if (is.null(em)) {
+        message("Échec du modèle pour l'espèce ", sp_code, " et la variable ", varname)
+        next
+      }
       
       # -----------------------------
       # CLD
       # -----------------------------
       cld_df <- as.data.frame(cld(em, Letters = letters))
       cld_df$.group <- gsub(" ", "", cld_df$.group)
-      print(names(cld_df))
       cld_df$species_code <- sp_code
       cld_df$variable     <- varname
       cld_df$p_global_LRT <- p_global
       cld_df$best_model   <- best_mod
+      cat("cld_df : ", paste(names(cld_df), collapse = ", "), "\n")
       
       cld_all[[length(cld_all) + 1]] <- cld_df
+      cat("cld_all : ", paste(names(cld_all), collapse = ", "), "\n")
+      
       
       # -----------------------------
       # CONTRASTS
       # -----------------------------
       cont <- contrast(em, method = "pairwise", adjust = "tukey")
       cont_df <- as.data.frame(cont)
-      print(names(cont_df))
-
+      
       cont_df$species_code <- sp_code
       cont_df$variable     <- varname
       cont_df$p_global_LRT <- p_global
       cont_df$best_model   <- best_mod
+      cat("cont_df : ", paste(names(cont_df), collapse = ", "), "\n")
       
       contrast_all[[length(contrast_all) + 1]] <- cont_df
+      cat("contrast_all : ", paste(names(contrast_all), collapse = ", "), "\n")
+      
     }
   }
   
@@ -464,14 +474,9 @@ format_contrasts_table <- function(contrast_final) {
 }
 
 # 7 : Construire le tableau GT
-make_gt_contrast_table <- function(contrast_table_df, diag_out) {
+make_gt_contrast_table <- function(df, diag_out) {
   
-  table_contrasts <- contrast_table_df %>%
-    dplyr::select(
-      species, variable, contrast,
-      estimate, SE, df, t.ratio,
-      p.value, p_global_LRT, best_model
-    ) %>%
+  table_gt <- df %>%
     gt() %>%
     tab_header(
       title = md("**Contrastes post-hoc (Tukey) entre sites — Modèles mixtes (REML)**")
@@ -490,10 +495,9 @@ make_gt_contrast_table <- function(contrast_table_df, diag_out) {
     ) %>%
     tab_options(
       table.font.size = 14,
-      column_labels.font.weight = "bold",
       heading.title.font.size = 18,
-      data_row.padding = px(3),
-      table.width = pct(100)
+      column_labels.font.weight = "bold",
+      data_row.padding = px(3)
     ) %>%
     cols_align(
       align = "left",
@@ -503,20 +507,26 @@ make_gt_contrast_table <- function(contrast_table_df, diag_out) {
       align = "right",
       columns = c(estimate, SE, df, t.ratio, p.value, p_global_LRT)
     ) %>%
-    text_color(
-      columns = p.value,
-      rows = p.value != "N/A" &
-        as.numeric(gsub("<1e-4", "0.00001", p.value)) < 0.05,
-      color = "red"
+    # Mise en rouge des p-values < 0.05
+    tab_style(
+      style = list(
+        cell_text(color = "red", weight = "bold")
+      ),
+      locations = cells_body(
+        columns = p.value,
+        rows = as.numeric(gsub("<1e-4", "0.00001", p.value)) < 0.05
+      )
     )
   
-  gtsave(
-    table_contrasts,
-    filename = file.path(diag_out, "model_tests", "TABLE_PAIRWISE_CONTRASTS.png")
-  )
+  # Export
+  out_path <- file.path(diag_out, "model_tests", "TABLE_PAIRWISE_CONTRASTS.png")
+  gtsave(table_gt, out_path)
   
-  return(table_contrasts)
+  message("✅ Table de contrastes enregistrée : ", out_path)
+  
+  return(table_gt)
 }
+
 
 # 7 : Boxplot pour chaque variable
 plot_boxplots_site <- function(df_all_species, variables, model_map,

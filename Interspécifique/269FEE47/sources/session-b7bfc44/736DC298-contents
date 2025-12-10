@@ -154,14 +154,6 @@ out <- run_cld_contrasts(
 cld_final <- out$cld
 contrast_final <- out$contrasts
 
-# Ajouter labels d'espèces
-species_map <- tibble(
-  species_code = names(species_labels),
-  species = species_labels
-)
-
-cld_final <- left_join(cld_final, species_map, by = "species_code")
-contrast_final <- left_join(contrast_final, species_map, by = "species_code")
 
 # Sauvegardes
 write_csv(cld_final, file.path(diag_out, "model_tests", "CLD_ALLVARS.csv"))
@@ -173,7 +165,10 @@ message("\n📄 Lettres CLD et contrastes enregistrés.\n")
 contrast_table_df <- format_contrasts_table(contrast_final)
 table_gt <- make_gt_contrast_table(contrast_table_df, diag_out)
 
+
 # BOXPLOTS SITE
+model_map <- results %>%
+  dplyr::select(species, variable, best_AICc_model)
 plot_boxplots_site(df_all_species, variables, model_map, cld_final, species_labels, diag_out)
 
 # PARTIE 4 — FIGURES ONTOGENY / BOTH / FULL
