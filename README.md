@@ -20,15 +20,16 @@ my_project/                          # Your project name, redefine it then in th
 │ └── spatial_lmer_diagnostics/      
 │
 ├── R/                               
-│ ├── Analysis_main_QII/             # Fichiers 
-│ │ ├── intraspecific/
-│ │ ├── interspecific/
-│ │ └── helpers/
-│ │
-│ └── dev/
+│ ├── Analysis_main_QII/             # Main code for each part (inter- intraspecific and spatial)
+│   ├── intraspecific/               # utils for the main code with (1-prep_data, 2-diagnostic, 3-models_analysis and 4-figures)
+│   ├── interspecific/
+│   └── spatial/
 │
-├── Out/
-│ ├── intraspe_lmer/
+│
+├── Out/             
+│ ├── intraspe_lmer/                 # Main code for each part (inter- intraspecific and spatial)
+│ │   ├── interspe_lmer/
+│ │   └── spatial/  
 │ └── interspe_lmer/
 │
 └── docs/
