@@ -1,0 +1,79 @@
+DHARMa diagnostics –  paramaca  /  maximal_deformation  | modèle :  site 
+
+Linear mixed model fit by maximum likelihood . t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: formula
+   Data: data
+
+      AIC       BIC    logLik -2*log(L)  df.resid 
+   -185.3    -165.6      97.6    -195.3       376 
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.3736 -0.5618 -0.0490  0.5772  2.8099 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.01614  0.1271  
+ Residual             0.02423  0.1557  
+Number of obs: 381, groups:  base_id, 131
+
+Fixed effects:
+             Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)   0.69613    0.02652 132.09979  26.246   <2e-16 ***
+siteMC87      0.02756    0.03892 130.66113   0.708   0.4801    
+siteNOUR      0.06532    0.03280 132.00368   1.991   0.0485 *  
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+         (Intr) stMC87
+siteMC87 -0.682       
+siteNOUR -0.809  0.551
+
+--- DHARMa ---
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 0.99935, p-value = 0.955
+alternative hypothesis: two.sided
+
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.052454, p-value = 0.2453
+alternative hypothesis: two-sided
+
+$uniformity
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.052454, p-value = 0.2453
+alternative hypothesis: two-sided
+
+
+$dispersion
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 0.99935, p-value = 0.955
+alternative hypothesis: two.sided
+
+
+$outliers
+
+	DHARMa outlier test based on exact binomial test with approximate expectations
+
+data:  simulationOutput
+outliers at both margin(s) = 4, observations = 381, p-value = 0.1249
+alternative hypothesis: true probability of success is not equal to 0.004987531
+95 percent confidence interval:
+ 0.002867741 0.026661312
+sample estimates:
+frequency of outliers (expected: 0.00498753117206983 ) 
+                                            0.01049869 
+
+

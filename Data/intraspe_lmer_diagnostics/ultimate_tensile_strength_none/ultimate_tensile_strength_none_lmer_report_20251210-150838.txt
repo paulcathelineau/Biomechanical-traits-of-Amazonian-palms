@@ -1,0 +1,44 @@
+###############################
+# lmer DIAGNOSTIC
+###############################
+Date :  20251210-150838 
+Variable :  ultimate_tensile_strength_none 
+Espèce :  df_ap_none 
+
+---- Summary(lmer) ----
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: fm
+   Data: data_local
+Control: lmerControl(optCtrl = list(maxfun = 2e+05))
+
+REML criterion at convergence: 2144.2
+
+Scaled residuals: 
+     Min       1Q   Median       3Q      Max 
+-2.12845 -0.61511 -0.07767  0.50517  2.83249 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept)  9.192   3.032   
+ Residual             10.746   3.278   
+Number of obs: 381, groups:  base_id, 131
+
+Fixed effects:
+            Estimate Std. Error       df t value Pr(>|t|)    
+(Intercept)  13.3953     0.6084 129.6931  22.017   <2e-16 ***
+siteMC87      1.9314     0.8931 128.4565   2.162   0.0324 *  
+siteNOUR      1.5202     0.7525 129.6108   2.020   0.0454 *  
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+         (Intr) stMC87
+siteMC87 -0.681       
+siteNOUR -0.809  0.551
+
+---- DHARMa ----
+Dispersion p = 0.972
+Outliers   p = 0.04184478
+
+Figure combinée :  E:/R/04082025_MAIN_QII/Data/intraspe_lmer_diagnostics/ultimate_tensile_strength_none/ultimate_tensile_strength_none_DIAG_COMBINED_20251210-150838.png 
+DHARMa tests CSV :  E:/R/04082025_MAIN_QII/Data/intraspe_lmer_diagnostics/ultimate_tensile_strength_none/ultimate_tensile_strength_none_DHARMa_tests_20251210-150838.csv 

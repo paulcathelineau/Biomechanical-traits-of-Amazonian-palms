@@ -1,0 +1,77 @@
+DHARMa diagnostics –  bataua  /  ultimate_tensile_strength  | modèle :  site 
+
+Linear mixed model fit by maximum likelihood . t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: formula
+   Data: data
+
+      AIC       BIC    logLik -2*log(L)  df.resid 
+   1833.7    1848.6    -912.9    1825.7       305 
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.6418 -0.5698 -0.1039  0.5031  2.4362 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 15.76    3.970   
+ Residual             12.73    3.568   
+Number of obs: 309, groups:  base_id, 108
+
+Fixed effects:
+            Estimate Std. Error       df t value Pr(>|t|)    
+(Intercept)  17.1926     0.5982 106.3528  28.743  < 2e-16 ***
+siteNOUR      2.3209     0.8687 105.7918   2.672  0.00874 ** 
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+         (Intr)
+siteNOUR -0.689
+
+--- DHARMa ---
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 0.99482, p-value = 0.975
+alternative hypothesis: two.sided
+
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.055898, p-value = 0.2891
+alternative hypothesis: two-sided
+
+$uniformity
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.055898, p-value = 0.2891
+alternative hypothesis: two-sided
+
+
+$dispersion
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 0.99482, p-value = 0.975
+alternative hypothesis: two.sided
+
+
+$outliers
+
+	DHARMa outlier test based on exact binomial test with approximate expectations
+
+data:  simulationOutput
+outliers at both margin(s) = 3, observations = 309, p-value = 0.2013
+alternative hypothesis: true probability of success is not equal to 0.004987531
+95 percent confidence interval:
+ 0.002006668 0.028109345
+sample estimates:
+frequency of outliers (expected: 0.00498753117206983 ) 
+                                           0.009708738 
+
+

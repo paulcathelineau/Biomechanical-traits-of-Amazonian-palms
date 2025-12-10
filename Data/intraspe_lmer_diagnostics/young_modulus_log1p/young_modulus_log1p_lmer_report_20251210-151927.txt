@@ -1,0 +1,44 @@
+###############################
+# lmer DIAGNOSTIC
+###############################
+Date :  20251210-151927 
+Variable :  young_modulus_log1p 
+Espèce :  df_eo_log1p 
+
+---- Summary(lmer) ----
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: fm
+   Data: data_local
+Control: lmerControl(optCtrl = list(maxfun = 2e+05))
+
+REML criterion at convergence: 82.7
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-4.9217 -0.3849  0.0162  0.4914  2.8905 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.03191  0.1786  
+ Residual             0.05232  0.2287  
+Number of obs: 303, groups:  base_id, 103
+
+Fixed effects:
+             Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)   7.80101    0.03702  98.54368 210.701  < 2e-16 ***
+siteMC87      0.05347    0.05404  98.96501   0.989 0.324844    
+siteNOUR      0.19513    0.05303 100.45364   3.680 0.000377 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+         (Intr) stMC87
+siteMC87 -0.685       
+siteNOUR -0.698  0.478
+
+---- DHARMa ----
+Dispersion p = 0.916
+Outliers   p = 0.02351204
+
+Figure combinée :  E:/R/04082025_MAIN_QII/Data/intraspe_lmer_diagnostics/young_modulus_log1p/young_modulus_log1p_DIAG_COMBINED_20251210-151927.png 
+DHARMa tests CSV :  E:/R/04082025_MAIN_QII/Data/intraspe_lmer_diagnostics/young_modulus_log1p/young_modulus_log1p_DHARMa_tests_20251210-151927.csv 

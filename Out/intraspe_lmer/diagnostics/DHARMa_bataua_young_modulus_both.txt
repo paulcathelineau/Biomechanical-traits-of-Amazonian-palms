@@ -1,0 +1,79 @@
+DHARMa diagnostics –  bataua  /  young_modulus  | modèle :  both 
+
+Linear mixed model fit by maximum likelihood . t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: formula
+   Data: data
+
+      AIC       BIC    logLik -2*log(L)  df.resid 
+   4701.6    4720.3   -2345.8    4691.6       304 
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.6702 -0.5196 -0.0288  0.4977  3.2008 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 144280   379.8   
+ Residual             143528   378.9   
+Number of obs: 309, groups:  base_id, 108
+
+Fixed effects:
+            Estimate Std. Error       df t value Pr(>|t|)    
+(Intercept) 1950.260     80.154  107.349  24.331  < 2e-16 ***
+siteNOUR     239.790     86.186  106.020   2.782  0.00639 ** 
+ont          -11.849      5.391  105.528  -2.198  0.03015 *  
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+         (Intr) stNOUR
+siteNOUR -0.601       
+ont      -0.681  0.150
+
+--- DHARMa ---
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 0.9961, p-value = 0.98
+alternative hypothesis: two.sided
+
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.061254, p-value = 0.1966
+alternative hypothesis: two-sided
+
+$uniformity
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.061254, p-value = 0.1966
+alternative hypothesis: two-sided
+
+
+$dispersion
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 0.9961, p-value = 0.98
+alternative hypothesis: two.sided
+
+
+$outliers
+
+	DHARMa outlier test based on exact binomial test with approximate expectations
+
+data:  simulationOutput
+outliers at both margin(s) = 3, observations = 309, p-value = 0.2013
+alternative hypothesis: true probability of success is not equal to 0.004987531
+95 percent confidence interval:
+ 0.002006668 0.028109345
+sample estimates:
+frequency of outliers (expected: 0.00498753117206983 ) 
+                                           0.009708738 
+
+

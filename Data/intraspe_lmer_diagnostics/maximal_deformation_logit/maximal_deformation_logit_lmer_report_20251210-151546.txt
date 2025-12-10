@@ -1,0 +1,42 @@
+###############################
+# lmer DIAGNOSTIC
+###############################
+Date :  20251210-151546 
+Variable :  maximal_deformation_logit 
+Espèce :  df_as_logit 
+
+---- Summary(lmer) ----
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: fm
+   Data: data_local
+Control: lmerControl(optCtrl = list(maxfun = 2e+05))
+
+REML criterion at convergence: 1268.6
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-2.7201 -0.3039 -0.1163  0.0903  5.7114 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 1.695    1.302   
+ Residual             3.419    1.849   
+Number of obs: 290, groups:  base_id, 101
+
+Fixed effects:
+            Estimate Std. Error       df t value Pr(>|t|)   
+(Intercept)   0.7123     0.2186  99.4095   3.258  0.00153 **
+siteNOUR     -0.1971     0.3461 102.0391  -0.570  0.57018   
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+         (Intr)
+siteNOUR -0.632
+
+---- DHARMa ----
+Dispersion p = 0.98
+Outliers   p = 2.469737e-06
+
+Figure combinée :  E:/R/04082025_MAIN_QII/Data/intraspe_lmer_diagnostics/maximal_deformation_logit/maximal_deformation_logit_DIAG_COMBINED_20251210-151546.png 
+DHARMa tests CSV :  E:/R/04082025_MAIN_QII/Data/intraspe_lmer_diagnostics/maximal_deformation_logit/maximal_deformation_logit_DHARMa_tests_20251210-151546.csv 

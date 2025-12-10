@@ -1,0 +1,63 @@
+### DIAGNOSTIC LMER (INTERSPECIFIQUE) ###
+Variable : density 
+Date : 20251210-153613 
+
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: fm
+   Data: data_local
+Control: lmerControl(optCtrl = list(maxfun = 2e+05))
+
+REML criterion at convergence: 18379
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-4.3404 -0.5377 -0.0398  0.4990  4.3263 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 3622     60.18   
+ Residual             4662     68.28   
+Number of obs: 1575, groups:  base_id, 543
+
+Fixed effects:
+                  Estimate Std. Error       df t value Pr(>|t|)    
+(Intercept)        490.453      7.241  532.886  67.736  < 2e-16 ***
+speciesbataua      -32.388     10.067  536.484  -3.217  0.00137 ** 
+speciesoleracea    -98.098     10.152  531.466  -9.663  < 2e-16 ***
+speciesparamaca   -171.010      9.613  533.435 -17.789  < 2e-16 ***
+speciessciophilum -189.185     10.228  535.911 -18.497  < 2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) spcsbt spcslr spcspr
+speciesbata -0.719                     
+speciesolrc -0.713  0.513              
+speciesprmc -0.753  0.542  0.537       
+specsscphlm -0.708  0.509  0.505  0.533
+
+--- Tests DHARMa ---
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 0.99376, p-value = 0.9
+alternative hypothesis: two.sided
+
+
+	DHARMa outlier test based on exact binomial test with approximate expectations
+
+data:  res_dh
+outliers at both margin(s) = 11, observations = 1575, p-value = 0.000426
+alternative hypothesis: true probability of success is not equal to 0.001998002
+95 percent confidence interval:
+ 0.003491455 0.012462097
+sample estimates:
+frequency of outliers (expected: 0.001998001998002 ) 
+                                         0.006984127 
+
+
+Fichiers :
+ - E:/R/04082025_MAIN_QII/Data/interspe_lmer_diagnostics/density/density_DIAG_20251210-153613.png 
+ - E:/R/04082025_MAIN_QII/Data/interspe_lmer_diagnostics/density/density_Pearson_20251210-153613.png 
+ - E:/R/04082025_MAIN_QII/Data/interspe_lmer_diagnostics/density/density_DHARMa_tests_20251210-153613.csv 

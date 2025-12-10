@@ -1,0 +1,42 @@
+###############################
+# lmer DIAGNOSTIC
+###############################
+Date :  20251210-151613 
+Variable :  ultimate_tensile_strength_sqrt 
+Espèce :  df_obac_sqrt 
+
+---- Summary(lmer) ----
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: fm
+   Data: data_local
+Control: lmerControl(optCtrl = list(maxfun = 2e+05))
+
+REML criterion at convergence: 590.3
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.3472 -0.4898  0.0396  0.5617  3.0215 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.3045   0.5518  
+ Residual             0.2636   0.5134  
+Number of obs: 292, groups:  base_id, 100
+
+Fixed effects:
+            Estimate Std. Error       df t value Pr(>|t|)    
+(Intercept)  4.56436    0.08904 98.27154   51.26   <2e-16 ***
+siteNOUR     0.39786    0.12592 98.27154    3.16   0.0021 ** 
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+         (Intr)
+siteNOUR -0.707
+
+---- DHARMa ----
+Dispersion p = 0.988
+Outliers   p = 1
+
+Figure combinée :  E:/R/04082025_MAIN_QII/Data/intraspe_lmer_diagnostics/ultimate_tensile_strength_sqrt/ultimate_tensile_strength_sqrt_DIAG_COMBINED_20251210-151613.png 
+DHARMa tests CSV :  E:/R/04082025_MAIN_QII/Data/intraspe_lmer_diagnostics/ultimate_tensile_strength_sqrt/ultimate_tensile_strength_sqrt_DHARMa_tests_20251210-151613.csv 

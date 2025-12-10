@@ -1,0 +1,3 @@
+test,statistic,p_value,method
+Dispersion,0.9875221679876649,0.918,DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+Outliers,0,1,DHARMa outlier test based on exact binomial test with approximate expectations

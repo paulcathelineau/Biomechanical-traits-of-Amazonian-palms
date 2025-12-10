@@ -1,0 +1,44 @@
+###############################
+# lmer DIAGNOSTIC
+###############################
+Date :  20251210-151411 
+Variable :  maximal_deformation_sqrt 
+Espèce :  df_eo_sqrt 
+
+---- Summary(lmer) ----
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: fm
+   Data: data_local
+Control: lmerControl(optCtrl = list(maxfun = 2e+05))
+
+REML criterion at convergence: -283.4
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-5.6214 -0.4965  0.0979  0.5240  2.1296 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.01091  0.1044  
+ Residual             0.01482  0.1217  
+Number of obs: 303, groups:  base_id, 103
+
+Fixed effects:
+             Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)   0.84111    0.02098  99.06465  40.094   <2e-16 ***
+siteMC87     -0.03046    0.03062  99.45063  -0.995    0.322    
+siteNOUR     -0.03237    0.03003 100.80829  -1.078    0.284    
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+         (Intr) stMC87
+siteMC87 -0.685       
+siteNOUR -0.699  0.479
+
+---- DHARMa ----
+Dispersion p = 0.922
+Outliers   p = 0.02351204
+
+Figure combinée :  E:/R/04082025_MAIN_QII/Data/intraspe_lmer_diagnostics/maximal_deformation_sqrt/maximal_deformation_sqrt_DIAG_COMBINED_20251210-151411.png 
+DHARMa tests CSV :  E:/R/04082025_MAIN_QII/Data/intraspe_lmer_diagnostics/maximal_deformation_sqrt/maximal_deformation_sqrt_DHARMa_tests_20251210-151411.csv 

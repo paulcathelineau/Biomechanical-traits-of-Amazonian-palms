@@ -1,0 +1,81 @@
+DHARMa diagnostics –  bacaba  /  maximal_deformation  | modèle :  full 
+
+Linear mixed model fit by maximum likelihood . t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: formula
+   Data: data
+
+      AIC       BIC    logLik -2*log(L)  df.resid 
+     20.6      42.7      -4.3       8.6       286 
+
+Scaled residuals: 
+     Min       1Q   Median       3Q      Max 
+-2.77674 -0.47111  0.03548  0.54412  1.90776 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.03403  0.1845  
+ Residual             0.03919  0.1980  
+Number of obs: 292, groups:  base_id, 100
+
+Fixed effects:
+              Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)   0.969345   0.033912 99.299826  28.585  < 2e-16 ***
+siteNOUR     -0.080294   0.046522 99.315985  -1.726  0.08747 .  
+ont           0.014203   0.006065 99.500428   2.342  0.02119 *  
+siteNOUR:ont -0.036548   0.012222 98.467517  -2.990  0.00352 ** 
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) stNOUR ont   
+siteNOUR    -0.729              
+ont         -0.414  0.302       
+siteNOUR:nt  0.205 -0.295 -0.496
+
+--- DHARMa ---
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 1.0059, p-value = 0.915
+alternative hypothesis: two.sided
+
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.026096, p-value = 0.9886
+alternative hypothesis: two-sided
+
+$uniformity
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.026096, p-value = 0.9886
+alternative hypothesis: two-sided
+
+
+$dispersion
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 1.0059, p-value = 0.915
+alternative hypothesis: two.sided
+
+
+$outliers
+
+	DHARMa outlier test based on exact binomial test with approximate expectations
+
+data:  simulationOutput
+outliers at both margin(s) = 3, observations = 292, p-value = 0.1799
+alternative hypothesis: true probability of success is not equal to 0.004987531
+95 percent confidence interval:
+ 0.002123772 0.029729672
+sample estimates:
+frequency of outliers (expected: 0.00498753117206983 ) 
+                                            0.01027397 
+
+

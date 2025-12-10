@@ -1,0 +1,77 @@
+DHARMa diagnostics –  bacaba  /  density  | modèle :  site 
+
+Linear mixed model fit by maximum likelihood . t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: formula
+   Data: data
+
+      AIC       BIC    logLik -2*log(L)  df.resid 
+   3472.7    3487.5   -1732.4    3464.7       288 
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.9605 -0.4426 -0.0122  0.4741  3.7492 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 3001     54.78   
+ Residual             6159     78.48   
+Number of obs: 292, groups:  base_id, 100
+
+Fixed effects:
+            Estimate Std. Error     df t value Pr(>|t|)    
+(Intercept)   453.56      10.13  99.12  44.756  < 2e-16 ***
+siteNOUR       73.58      14.33  99.12   5.134 1.42e-06 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+         (Intr)
+siteNOUR -0.707
+
+--- DHARMa ---
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 1.0037, p-value = 0.875
+alternative hypothesis: two.sided
+
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.076918, p-value = 0.06316
+alternative hypothesis: two-sided
+
+$uniformity
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.076918, p-value = 0.06316
+alternative hypothesis: two-sided
+
+
+$dispersion
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 1.0037, p-value = 0.875
+alternative hypothesis: two.sided
+
+
+$outliers
+
+	DHARMa outlier test based on exact binomial test with approximate expectations
+
+data:  simulationOutput
+outliers at both margin(s) = 2, observations = 292, p-value = 0.6601
+alternative hypothesis: true probability of success is not equal to 0.004987531
+95 percent confidence interval:
+ 0.0008305628 0.0245217151
+sample estimates:
+frequency of outliers (expected: 0.00498753117206983 ) 
+                                           0.006849315 
+
+
