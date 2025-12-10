@@ -13,30 +13,38 @@ Biomechanical data are available here : [Dépôt](https://zenodo.org/records/172
 
 ## Architecture
 ```
-my_project/                          # Your project name, redefine it then in the main code
+my_project/ # Your project name, redefine it in the main code
 │
-├── Data/                            # 2025-10-06 Biomechanics data.xlsx avalaible on zenodo (cf Dépôt)
-│ ├── interspe_lmer_diagnostics/       # Models diagnostics, heteroscedasticity, uniformity, outliers
-│ └── intraspe_lmer_diagnostics/     
-│ └── spatial_lmer_diagnostics/      
+├── Data/ # Input biomechanical data (Excel file from Zenodo)
+│ ├── interspe_lmer_diagnostics/ # Diagnostics for interspecific LMM models
+│ ├── intraspe_lmer_diagnostics/ # Diagnostics for intraspecific LMM models
+│ └── spatial_lmer_diagnostics/ # Diagnostics for spatial LMM models
 │
-├── R/                               
-│ ├── Analysis_main_QII/             # Main code for each part (inter- intraspecific and spatial)
-│   ├── intraspecific/                 # utils for the main code with (1-prep_data, 2-diagnostic, 3-models_analysis and 4-figures)
-│   ├── interspecific/
-│   └── spatial/
+├── R/
+│ ├── Analysis_main_QII/ # Main analysis scripts
+│ │ ├── intraspecific/ # 1-prep_data, 2-diagnostic, 3-models_analysis, 4-figures
+│ │ ├── interspecific/ # Interspecific models, post-hoc, figures
+│ │ └── spatial/ # Spatial models and diagnostics
+│ │
+│ └── utils/ # Global helper functions
 │
+├── Out/
+│ ├── intraspe_lmer/
+│ │ ├── diagnostics/ # Text diagnostics of selected models (KS test, dispersion, outliers)
+│ │ └── model_tests/ # Selected models, post-hoc tables, summary CSV & PNG
+│ │ ├── BOXPLOTS_SITE/ # Boxplots of site effect models
+│ │ ├── PLOTS_ONT/ # Ontogeny-only model visualisations
+│ │ ├── PLOTS_BOTH/ # Ontogeny + site additive model
+│ │ └── PLOTS_FULL/ # Ontogeny × site interaction model
+│ │
+│ └── interspe_lmer/
+│ ├── tables/ # Post-hoc Tukey tables (PNG, CSV)
+│ └── figures/ # Plots for each biomechanical variable
 │
-├── Out/             
-│ ├── intraspe_lmer/                 # Main code for each part (inter- intraspecific and spatial)
-│ │   ├── diagnostics/                 # Diagnostics of selected models in .txt files (KS test, dispersion, outliers)
-│ │   └── model_tests/                      # table of selected models and post-hoc analyses in .csv files and table in .png files
-│ │       ├── BOXPLOTS_SITE/             # Boxplots of site model
-│ │       ├── PLOTS_ONT/                 # Plots of ontogeny model
-│ │       ├── PLOTS_BOTH/                # Plots of ontogeny and site model
-│ │       └── PLOTS_FULL/                # Plots of interaction between ontogeny and site model     
-│ └── interspe_lmer/                   # Table of post-hoc analyse in .png files and plots of each variables
+└── Examples/ # Example outputs for documentation
 ```
+
+## Utilisation
 
 ```bash
 git clone https://github.com/ton-utilisateur/ton-projet.git
