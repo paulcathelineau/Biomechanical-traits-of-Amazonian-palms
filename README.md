@@ -15,9 +15,9 @@ Biomechanical data are available here : [Dépôt](https://zenodo.org/records/172
 mon_projet/                          # Nommer le projet à redéfinir ensuite dans les fichiers main...
 │
 ├── Data/                            # 2025-10-06 Biomechanics data.xlsx à télécharger sur zenodo (cf Dépôt)
-│ ├── interspe_lmer_diagnostics/     # Nommer le projet à redéfinir ensuite dans les fichiers main...
-│ └── intraspe_lmer_diagnostics/
-│ └── spatial_lmer_diagnostics/
+│ ├── interspe_lmer_diagnostics/     # diagnostics des modèles, hétéscédasticité, uniformité, outliers
+│ └── intraspe_lmer_diagnostics/     # diagnostics des modèles, hétéscédasticité, uniformité, outliers
+│ └── spatial_lmer_diagnostics/      # diagnostics des modèles, hétéscédasticité, uniformité, outliers
 │
 ├── R/
 │ ├── Analysis_main_QII/
