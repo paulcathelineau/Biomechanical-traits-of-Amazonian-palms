@@ -13,34 +13,23 @@ Biomechanical data are available here : [Dépôt](https://zenodo.org/records/172
 ## Architecture
 mon_projet/
 │
-├── README.md                  # Description du projet, installation, utilisation
-├── LICENSE                     # Licence du projet (MIT, GPL, etc.)
-├── .gitignore                  # Fichiers/dossiers à ignorer par Git
+├── Data/
+│ ├── raw/
+│ └── processed/
 │
-├── data/                       # Données brutes ou traitées (souvent ignorées par Git)
-│   ├── raw/                    # Données brutes
-│   └── processed/              # Données traitées
+├── R/
+│ ├── Analysis_main_QII/
+│ │ ├── intraspecific/
+│ │ ├── interspecific/
+│ │ └── helpers/
+│ │
+│ └── dev/
 │
-├── R/                          # Scripts R
-│   ├── 01_data_cleaning.R      # Nettoyage des données
-│   ├── 02_data_analysis.R      # Analyse des données
-│   ├── 03_plotting.R           # Génération des graphiques
-│   └── utils/                  # Fonctions utilitaires
-│       ├── helpers.R           # Fonctions auxiliaires
-│       └── ...
+├── Out/
+│ ├── intraspe_lmer/
+│ └── interspe_lmer/
 │
-├── outputs/                    # Résultats (graphiques, rapports, etc.)
-│   ├── figures/                # Graphiques générés
-│   └── reports/                # Rapports ou documents
-│
-├── tests/                      # Tests unitaires
-│   ├── test_helpers.R          # Tests pour les fonctions utilitaires
-│   └── ...
-│
-└── docs/                       # Documentation supplémentaire
-    ├── presentation.pdf        # Présentations
-    └── ...
-
+└── docs/
 
 ```bash
 git clone https://github.com/ton-utilisateur/ton-projet.git
