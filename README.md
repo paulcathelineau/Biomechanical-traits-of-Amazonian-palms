@@ -12,15 +12,15 @@ Biomechanical data are available here : [Dépôt](https://zenodo.org/records/172
 
 ## Architecture
 ```
-mon_projet/                          # Nommer le projet à redéfinir ensuite dans les fichiers main...
+my_project/                          # Your project name, redefine it then in the main code
 │
-├── Data/                            # 2025-10-06 Biomechanics data.xlsx à télécharger sur zenodo (cf Dépôt)
-│ ├── interspe_lmer_diagnostics/     # diagnostics des modèles, hétéscédasticité, uniformité, outliers
-│ └── intraspe_lmer_diagnostics/     # diagnostics des modèles, hétéscédasticité, uniformité, outliers
-│ └── spatial_lmer_diagnostics/      # diagnostics des modèles, hétéscédasticité, uniformité, outliers
+├── Data/                            # 2025-10-06 Biomechanics data.xlsx avalaible on zenodo (cf Dépôt)
+│ ├── interspe_lmer_diagnostics/     # Models diagnostics, heteroscedasticity, uniformity, outliers
+│ └── intraspe_lmer_diagnostics/     
+│ └── spatial_lmer_diagnostics/      
 │
-├── R/
-│ ├── Analysis_main_QII/
+├── R/                               
+│ ├── Analysis_main_QII/             # Fichiers 
 │ │ ├── intraspecific/
 │ │ ├── interspecific/
 │ │ └── helpers/
