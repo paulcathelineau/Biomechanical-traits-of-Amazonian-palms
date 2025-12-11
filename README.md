@@ -4,6 +4,7 @@ Code R to analyse the data of the main QII from the thesis 'Inter and intra-spec
 ## Tables des matières
 - [Data](#Data)
 - [Architecture](#Architecture)
+- [Pipeline][#Pipeline]
 - [Utilisation](#utilisation)
 - [Contribuer](#contribuer)
 - [Licence](#licence)
@@ -45,7 +46,13 @@ my_project/ # Your project name, redefine it in the main code
 │
 └── Examples/ # Example outputs for documentation
 ```
-
+## Pipeline
+The analysis follow the same way which is :
+1 - Diagnostic :
+  a - normality of the residuals (important for the t-test and the confidence interval)
+  b - homoscedasticity (important to avoid type I and II error, false p-value,...)
+  c - graphic Residuals vs Fitted + Scale-location + Dharma QQ-uniform
+  
 ## Utilisation
 Local installation highly recommended
 
