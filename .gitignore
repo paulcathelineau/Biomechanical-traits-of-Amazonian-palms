@@ -12,6 +12,7 @@
 *.jpeg
 *.jpg
 *.bmp
+*.txt
 
 # Notebooks
 *.nb.html
@@ -36,3 +37,10 @@ Archives/
 A modifier.R
 A retenir.R
 
+# Dossier qui seront crées
+intraspe_lmer_diagnostics/
+interspe_lmer_diagnostics/
+spatial_lmer_diagnostics/
+intraspe_lmer/
+interspe_lmer/
+spatial_lmer/
