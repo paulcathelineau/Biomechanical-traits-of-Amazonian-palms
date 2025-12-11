@@ -1,0 +1,65 @@
+### DIAGNOSTIC LMM ###
+Espèce : bataua_sqrt 
+Variable : density_sqrt 
+
+
+--- Summary ---
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: fm
+   Data: df2
+Control: lmerControl(optCtrl = list(maxfun = 2e+05))
+
+REML criterion at convergence: 1280.1
+
+Scaled residuals: 
+     Min       1Q   Median       3Q      Max 
+-2.22480 -0.51443 -0.01558  0.56454  2.82550 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 3.198    1.788   
+ Residual             1.973    1.405   
+Number of obs: 309, groups:  base_id, 108
+
+Fixed effects:
+              Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)   22.00402    0.46568 105.81036  47.252  < 2e-16 ***
+siteNOUR       0.39539    0.59232 105.43499   0.668  0.50589    
+ont           -0.11682    0.03809 104.14349  -3.067  0.00275 ** 
+siteNOUR:ont   0.03339    0.04919 104.11761   0.679  0.49874    
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) stNOUR ont   
+siteNOUR    -0.786              
+ont         -0.826  0.650       
+siteNOUR:nt  0.640 -0.760 -0.774
+
+--- DHARMa ---
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 0.98304, p-value = 0.874
+alternative hypothesis: two.sided
+
+
+	DHARMa outlier test based on exact binomial test with approximate expectations
+
+data:  res_dh
+outliers at both margin(s) = 0, observations = 309, p-value = 1
+alternative hypothesis: true probability of success is not equal to 0.001998002
+95 percent confidence interval:
+ 0.00000000 0.01186714
+sample estimates:
+frequency of outliers (expected: 0.001998001998002 ) 
+                                                   0 
+
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.03488, p-value = 0.8464
+alternative hypothesis: two-sided
+

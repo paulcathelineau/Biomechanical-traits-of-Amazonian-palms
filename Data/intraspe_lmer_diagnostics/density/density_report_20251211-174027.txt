@@ -1,0 +1,69 @@
+### DIAGNOSTIC LMM ###
+Espèce : oleracea 
+Variable : density 
+
+
+--- Summary ---
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: fm
+   Data: df2
+Control: lmerControl(optCtrl = list(maxfun = 2e+05))
+
+REML criterion at convergence: 3491.9
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-2.9237 -0.5376 -0.0219  0.4663  3.9850 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 2045     45.22   
+ Residual             5615     74.93   
+Number of obs: 301, groups:  base_id, 102
+
+Fixed effects:
+              Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)  403.59608   40.93543  94.77209   9.859 3.38e-16 ***
+siteMC87     -59.72663   51.59302  94.91138  -1.158    0.250    
+siteNOUR      19.84595   57.01985  96.17683   0.348    0.729    
+ont           -0.01788    2.00483  94.77209  -0.009    0.993    
+siteMC87:ont   1.87838    2.60140  94.80650   0.722    0.472    
+siteNOUR:ont  -1.50875    2.91434  96.76443  -0.518    0.606    
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) stMC87 stNOUR ont    sMC87:
+siteMC87    -0.793                            
+siteNOUR    -0.718  0.570                     
+ont         -0.967  0.767  0.694              
+siteMC87:nt  0.745 -0.954 -0.535 -0.771       
+siteNOUR:nt  0.665 -0.528 -0.964 -0.688  0.530
+
+--- DHARMa ---
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 0.9731, p-value = 0.762
+alternative hypothesis: two.sided
+
+
+	DHARMa outlier test based on exact binomial test with approximate expectations
+
+data:  res_dh
+outliers at both margin(s) = 2, observations = 301, p-value = 0.1222
+alternative hypothesis: true probability of success is not equal to 0.001998002
+95 percent confidence interval:
+ 0.0008056974 0.0237948720
+sample estimates:
+frequency of outliers (expected: 0.001998001998002 ) 
+                                         0.006644518 
+
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.072219, p-value = 0.08658
+alternative hypothesis: two-sided
+

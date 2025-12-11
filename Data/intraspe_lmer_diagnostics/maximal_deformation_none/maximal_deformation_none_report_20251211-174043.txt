@@ -1,0 +1,65 @@
+### DIAGNOSTIC LMM ###
+Espèce : sciophilum_none 
+Variable : maximal_deformation_none 
+
+
+--- Summary ---
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: fm
+   Data: df2
+Control: lmerControl(optCtrl = list(maxfun = 2e+05))
+
+REML criterion at convergence: -194.6
+
+Scaled residuals: 
+     Min       1Q   Median       3Q      Max 
+-2.13751 -0.58882 -0.01002  0.61872  2.54058 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ base_id  (Intercept) 0.01567  0.1252  
+ Residual             0.01815  0.1347  
+Number of obs: 290, groups:  base_id, 101
+
+Fixed effects:
+              Estimate Std. Error        df t value Pr(>|t|)    
+(Intercept)    0.49499    0.03839  96.45629  12.893   <2e-16 ***
+siteNOUR       0.06192    0.04734  97.26993   1.308   0.1939    
+ont            0.04708    0.01992  98.84530   2.364   0.0201 *  
+siteNOUR:ont  -0.03286    0.02829 100.92614  -1.161   0.2482    
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) stNOUR ont   
+siteNOUR    -0.811              
+ont         -0.867  0.703       
+siteNOUR:nt  0.611 -0.718 -0.704
+
+--- DHARMa ---
+
+	DHARMa nonparametric dispersion test via sd of residuals fitted vs. simulated
+
+data:  simulationOutput
+dispersion = 0.97603, p-value = 0.822
+alternative hypothesis: two.sided
+
+
+	DHARMa outlier test based on exact binomial test with approximate expectations
+
+data:  res_dh
+outliers at both margin(s) = 1, observations = 290, p-value = 0.4401
+alternative hypothesis: true probability of success is not equal to 0.001998002
+95 percent confidence interval:
+ 8.729898e-05 1.906181e-02
+sample estimates:
+frequency of outliers (expected: 0.001998001998002 ) 
+                                         0.003448276 
+
+
+	Asymptotic one-sample Kolmogorov-Smirnov test
+
+data:  simulationOutput$scaledResiduals
+D = 0.060414, p-value = 0.2404
+alternative hypothesis: two-sided
+
