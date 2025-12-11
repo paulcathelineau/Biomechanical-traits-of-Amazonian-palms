@@ -4,7 +4,7 @@ Code R to analyse the data of the main QII from the thesis 'Inter and intra-spec
 ## Tables des matières
 - [Data](#Data)
 - [Architecture](#Architecture)
-- [Pipeline][#Pipeline]
+- [Pipeline](#Pipeline)
 - [Utilisation](#utilisation)
 - [Contribuer](#contribuer)
 - [Licence](#licence)
