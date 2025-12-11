@@ -46,6 +46,7 @@ my_project/ # Your project name, redefine it in the main code
 │
 └── Examples/ # Example outputs for documentation
 ```
+<<<<<<< HEAD
 ## Pipeline
 The analysis follow the same way which is :
 1 - Diagnostic :
