@@ -1,0 +1,40 @@
+# Fichiers RStudio
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+.Rprojs
+
+# Outputs temporaires
+*.html
+*.pdf
+*.png
+*.jpeg
+*.jpg
+*.bmp
+*.txt
+*.csv
+
+# Notebooks
+*.nb.html
+*.Rmd~
+
+# Dossiers RStudio
+**/viewer_history/
+**/pcs/
+**/persistent-state/
+
+# Cache & temp
+.DS_Store
+*.tmp
+*.log
+*_cache/
+cache/
+tmp/
+
+# Archives personnelles
+ARCHIVES/
+Archives/
+A modifier.R
+A retenir.R
+
