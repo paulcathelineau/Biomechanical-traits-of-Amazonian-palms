@@ -153,12 +153,12 @@ which analyses are affected
 
 ### E. Review and integration
 
-1. Pull requests are reviewed for:
-2. scientific consistency
-3. reproducibility
-4. code clarity
-5. coherence with the analysis pipeline
-6. Accepted contributions are merged into main.
+Pull requests are reviewed for:
+1. scientific consistency
+2. reproducibility
+3. code clarity
+4. coherence with the analysis pipeline
+5. Accepted contributions are merged into main.
 
 ---
 
