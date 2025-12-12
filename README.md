@@ -114,13 +114,15 @@ External contributions are welcome for methodological discussions, bug fixes, or
 
 A. Fork the repository (recommended)
 1. Click Fork on the GitHub page of this repository.
-2. Clone your fork locally:
-bash```
+3. Clone your fork locally:
+
+```bash
 git clone https://github.com/<your-username>/Analysis_main_QII.git
 cd Analysis_main_QII
 ```
+
 B. Create a working branch
-bash```
+```bash
 git checkout -b my-feature
 ```
 
