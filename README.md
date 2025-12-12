@@ -91,7 +91,8 @@ cd Analysis_main_QII
 
 ### Open the project
 Open `R.Rproj` in **RStudio**.
-Run :
+
+### Run :
 R/main_interspecific.R
 R/main_intraspecfic.R
 R/main_spatial.R
