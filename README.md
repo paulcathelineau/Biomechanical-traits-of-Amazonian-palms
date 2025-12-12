@@ -46,18 +46,75 @@ my_project/ # Your project name, redefine it in the main code
 │
 └── Examples/ # Example outputs for documentation
 ```
-<<<<<<< HEAD
-## Pipeline
-The analysis follow the same way which is :
-1 - Diagnostic :
-  a - normality of the residuals (important for the t-test and the confidence interval)
-  b - homoscedasticity (important to avoid type I and II error, false p-value,...)
-  c - graphic Residuals vs Fitted + Scale-location + Dharma QQ-uniform
-  
-## Utilisation
-Local installation highly recommended
 
+## Analysis pipeline
+
+All analyses follow the same general workflow:
+
+### 1. Model diagnostics
+- **Normality of residuals**  
+  *(required for valid t-tests and confidence intervals)*
+- **Homoscedasticity**  
+  *(to avoid type I and II errors, biased p-values, etc.)*
+- **Graphical diagnostics**:
+  - Residuals vs fitted
+  - Scale–location plots
+  - DHARMa QQ-uniform plots
+
+### 2. Model fitting
+- Linear mixed-effects models (LMMs)
+- Interspecific, intraspecific and spatial structures
+- Multiple response transformations tested when necessary
+
+### 3. Model selection & inference
+- Model comparison
+- Post-hoc tests
+- Effect size estimation
+
+### 4. Visualisation
+- Boxplots
+- Model-based predictions
+- Diagnostic and summary figures
+
+---
+
+## Utilisation
+
+A local installation is highly recommended.
+
+### Clone the repository
 
 ```bash
-git clone https://github.com/paulcathelineau/Analysis_main_QII/.git
-cd ton-projet
+git clone https://github.com/paulcathelineau/Analysis_main_QII.git
+cd Analysis_main_QII
+```
+
+### Open the project
+Open `R.Rproj` in **RStudio**.
+Run :
+R/main_interspecific.R
+R/main_intraspecfic.R
+R/main_spatial.R
+
+### Run analyses
+Scripts are organised by analysis type in the `R/` directory.  
+Each subfolder follows a logical execution order:
+1. data preparation
+2. diagnostics
+3. model fitting
+4. figures
+
+---
+
+## Contributing
+
+This repository is primarily intended for reproducibility of the PhD and ERC project analyses.  
+Suggestions, issues and methodological discussions are welcome via GitHub issues.
+
+---
+
+## Licence
+
+To be defined.  
+Unless stated otherwise, the code is intended for academic and non-commercial use.
+
