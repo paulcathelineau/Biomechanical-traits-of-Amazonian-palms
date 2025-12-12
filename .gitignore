@@ -4,6 +4,7 @@
 .RData
 .Ruserdata
 .Rprojs
+
 # Outputs temporaires
 *.html
 *.pdf
@@ -16,6 +17,7 @@
 # Notebooks
 *.nb.html
 *.Rmd~
+
 # Dossiers RStudio
 **/viewer_history/
 **/pcs/
@@ -27,9 +29,11 @@
 *_cache/
 cache/
 tmp/
+
 # Archives personnelles
 ARCHIVES/
 Archives/
+00_ARCHIVES/
 A modifier.R
 A retenir.R
 .Rhistory
