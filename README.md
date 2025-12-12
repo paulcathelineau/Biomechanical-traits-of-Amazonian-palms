@@ -112,7 +112,7 @@ Each subfolder follows a logical execution order:
 This repository is primarily intended for reproducibility of the PhD and ERC project analyses.
 External contributions are welcome for methodological discussions, bug fixes, or improvements.
 
-A. Fork the repository (recommended)
+### A. Fork the repository (recommended)
 1. Click Fork on the GitHub page of this repository.
 3. Clone your fork locally:
 
@@ -121,12 +121,12 @@ git clone https://github.com/<your-username>/Analysis_main_QII.git
 cd Analysis_main_QII
 ```
 
-B. Create a working branch
+### B. Create a working branch
 ```bash
 git checkout -b my-feature
 ```
 
-C. Make changes locally
+### C. Make changes locally
 1. Edit or add R scripts in the R/ directory
 2. Respect the existing folder structure
 3. Keep scripts reproducible and well documented
@@ -139,7 +139,7 @@ git add .
 git commit -m "Clear and concise description of changes"
 ```
 
-D. Push and open a Pull Request
+### D. Push and open a Pull Request
 ```bash
 git push origin my-feature
 ```
@@ -151,19 +151,14 @@ what was changed
 why it was changed
 which analyses are affected
 
-E. Review and integration
+### E. Review and integration
 
-Pull requests are reviewed for:
-
-scientific consistency
-
-reproducibility
-
-code clarity
-
-coherence with the analysis pipeline
-
-Accepted contributions are merged into main.
+1. Pull requests are reviewed for:
+2. scientific consistency
+3. reproducibility
+4. code clarity
+5. coherence with the analysis pipeline
+6. Accepted contributions are merged into main.
 
 ---
 
