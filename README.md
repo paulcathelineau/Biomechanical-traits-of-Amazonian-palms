@@ -14,9 +14,9 @@ Biomechanical data are available here : [Dépôt](https://zenodo.org/records/172
 
 ## Architecture
 ```
-my_project/ # Your project name, redefine it in the main code
+Analysis_main_QII/
 │
-├── Analysis_main_QII.Rproj     ← racine du projet
+├── R.Rproj     ← racine du projet
 │
 ├── Data/ # Input biomechanical data (Excel file from Zenodo)
 │ ├── interspe_lmer_diagnostics/ # Diagnostics for interspecific LMM models
