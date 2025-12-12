@@ -41,7 +41,9 @@ Data/**/density*/
 Data/**/maximal_deformation*/
 Data/**/young_modulus*/
 Data/**/ultimate_tensile_strength*/
-Data/**/lmer_diagnostics*/
+Data/**/intraspe_lmer_diagnostics*/
+Data/**/interspe_lmer_diagnostics*/
+Data/**/spatial_lmer_diagnostics*/
 
 ############################
 # Archives personnelles
