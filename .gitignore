@@ -54,3 +54,9 @@ Archives/
 R_backup/
 scratch/
 drafts/
+
+############################
+# RStudio internal folders
+############################
+**/shared/
+**/[A-F0-9][A-F0-9][A-F0-9][A-F0-9][A-F0-9][A-F0-9]*/
