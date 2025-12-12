@@ -18,33 +18,31 @@ Analysis_main_QII/
 │
 ├── R.Rproj     ← racine du projet
 │
-├── Data/ # Input biomechanical data (Excel file from Zenodo)
-│ ├── interspe_lmer_diagnostics/ # Diagnostics for interspecific LMM models
-│ ├── intraspe_lmer_diagnostics/ # Diagnostics for intraspecific LMM models
-│ └── spatial_lmer_diagnostics/ # Diagnostics for spatial LMM models
+├── Data/                           # Input biomechanical data (Excel file from Zenodo)
+│ ├── interspe_lmer_diagnostics/    # Diagnostics LMM models
+│ ├── intraspe_lmer_diagnostics/ 
+│ └── spatial_lmer_diagnostics/ 
 │
 ├── R/
-│ ├── Analysis_main_QII/ # Main analysis scripts
-│ │ ├── intraspecific/ # 1-prep_data, 2-diagnostic, 3-models_analysis, 4-figures
-│ │ ├── interspecific/ # Interspecific models, post-hoc, figures
-│ │ └── spatial/ # Spatial models and diagnostics
-│ │
-│ └── utils/ # Global helper functions
+│ ├── Analysis_main_QII/            # Main analysis scripts
+│   ├── intraspecific/              # 1-prep_data, 2-diagnostic, 3-models_analysis, 4-figures
+│   ├── interspecific/              # Interspecific models, post-hoc, figures
+│   └── spatial/                    # Spatial models and diagnostics
 │
 ├── Out/
 │ ├── intraspe_lmer/
-│ │ ├── diagnostics/ # Text diagnostics of selected models (KS test, dispersion, outliers)
-│ │ └── model_tests/ # Selected models, post-hoc tables, summary CSV & PNG
-│ │ ├── BOXPLOTS_SITE/ # Boxplots of site effect models
-│ │ ├── PLOTS_ONT/ # Ontogeny-only model visualisations
-│ │ ├── PLOTS_BOTH/ # Ontogeny + site additive model
-│ │ └── PLOTS_FULL/ # Ontogeny × site interaction model
+│ │ ├── diagnostics/                 # Text diagnostics of selected models (KS test, dispersion, outliers)
+│ │ └── model_tests/                 # Selected models, post-hoc tables, summary CSV & PNG
+│ │ ├── BOXPLOTS_SITE/               # Boxplots of site effect models
+│ │ ├── PLOTS_ONT/                   # Ontogeny-only model visualisations
+│ │ ├── PLOTS_BOTH/                  # Ontogeny + site additive model
+│ │ └── PLOTS_FULL/                  # Ontogeny × site interaction model
 │ │
 │ └── interspe_lmer/
-│ ├── tables/ # Post-hoc Tukey tables (PNG, CSV)
-│ └── figures/ # Plots for each biomechanical variable
+│ ├── tables/                        # Post-hoc Tukey tables (PNG, CSV)
+│ └── figures/                       # Plots for each biomechanical variable
 │
-└── Examples/ # Example outputs for documentation
+└── Examples/                        # Example outputs for documentation
 ```
 
 ## Analysis pipeline
