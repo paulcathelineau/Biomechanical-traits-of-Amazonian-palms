@@ -1,42 +1,54 @@
-# Fichiers RStudio
+############################
+# R / RStudio
+############################
 .Rproj.user/
 .Rhistory
 .RData
 .Ruserdata
-.Rprojs
+*.Rproj
 
-# Outputs temporaires
-*.html
-*.pdf
-*.png
-*.jpeg
-*.jpg
-*.bmp
-*.txt
-*.csv
-# Notebooks
-*.nb.html
-*.Rmd~
-
-# Dossiers RStudio
-**/viewer_history/
-**/pcs/
-**/persistent-state/
-# Cache & temp
+############################
+# OS / Éditeur
+############################
 .DS_Store
+Thumbs.db
 *.tmp
 *.log
+
+############################
+# Cache R / knitr / rmarkdown
+############################
 *_cache/
 cache/
 tmp/
+**/viewer_history/
+**/pcs/
+**/persistent-state/
 
+############################
+# Outputs générés (à ignorer)
+############################
+Out/
+Output/
+Results/
+Figures/
+Plots/
+
+############################
+# Diagnostics & temporaires
+############################
+Data/**/density*/
+Data/**/maximal_deformation*/
+Data/**/young_modulus*/
+Data/**/ultimate_tensile_strength*/
+Data/**/lmer_diagnostics*/
+
+############################
 # Archives personnelles
+############################
 ARCHIVES/
 Archives/
 00_ARCHIVES/
-A modifier.R
-A retenir.R
-.Rhistory
-.RData
-.Rproj.user/
-R_backup
+R_backup/
+scratch/
+drafts/
