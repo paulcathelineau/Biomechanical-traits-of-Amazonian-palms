@@ -93,9 +93,9 @@ cd Analysis_main_QII
 Open `R.Rproj` in **RStudio**.
 
 ### Run :
-R/main_interspecific.R
-R/main_intraspecfic.R
-R/main_spatial.R
+- R/main_interspecific.R
+- R/main_intraspecfic.R
+- R/main_spatial.R
 
 ### Run analyses
 Scripts are organised by analysis type in the `R/` directory.  
