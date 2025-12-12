@@ -134,13 +134,13 @@ C. Make changes locally
 (use the Examples/ folder if needed)
 
 ### Commit your changes:
-bash```
+```bash
 git add .
 git commit -m "Clear and concise description of changes"
 ```
 
 D. Push and open a Pull Request
-bash```
+```bash
 git push origin my-feature
 ```
 
