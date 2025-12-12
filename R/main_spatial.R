@@ -91,7 +91,21 @@ plot_topography_3d(
   sites = site
 )
 
+global_z_min <- min(df$elevation, na.rm = TRUE)
+global_z_max <- max(df$elevation, na.rm = TRUE)
 
+for (s in site) {
+  p <- plot_topography_site(
+    df = df,
+    site_name = s,
+    centers_m = mc,
+    species_pal = species_pal,
+    global_z_min = global_z_min,
+    global_z_max = global_z_max
+  )
+  
+  print(p)
+}
 
 responses <- c(
   "ultimate_tensile_strength",
