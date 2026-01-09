@@ -9,7 +9,6 @@
 #   PARTIE 5 ― Export tableau final
 # ----------------------------------------------------------------------------
 
-
 # ----------------------------------------------------------------------------
 # PARTIE 1 — DONNÉES + LMM intraspécifiques
 # ----------------------------------------------------------------------------
@@ -105,7 +104,7 @@ responses <- c(
 diag_list <- purrr::imap(my_list, function(df_sub, sp_name) {
   purrr::map(responses, function(resp) {
     tryCatch(
-      diagnostic_intra(df_sp = df_sub, response = resp, sp_name = sp_name),
+      diagnostic_intra(df_sp = df_sub, response = resp, sp_name = sp_name, verbose = FALSE),
       error = function(e) {
         message("[DIAG SKIP] ", resp, " [", sp_name, "] -> ", e$message)
         NULL
@@ -149,9 +148,6 @@ purrr::imap(my_list, function(df_sub, sp_name) {
   })
 })
 
-
-
-
 message("\n📘 FIN DES DIAGNOSTICS TRANSFORMÉS — tous les fichiers sont générés.\n")
 
 # LME avec poids
@@ -179,10 +175,67 @@ site_colors <- c(
 results_list <- purrr::imap(my_list, function(df_sub, sp_name) {
   
   res_sp <- purrr::map(responses, function(resp) {
-    analyze_model(df_sub, sp_name, resp)
+    analyze_model(df_sub, sp_name, resp, verbose = TRUE)
   }) |> purrr::keep(~ inherits(.x, "data.frame")) |> bind_rows()
 })
 
+# ----- Boucle par espèce pour créer un PNG ----- 
+results_by_species <- bind_rows(results_list) %>%
+  filter(!is.na(variable))
+
+for (sp in unique(results_by_species$species)) {
+  
+  tab_sp <- results_by_species %>% filter(species == sp)
+  
+  # Combiner toutes les tables de modèles
+  model_tables <- tab_sp %>%
+    dplyr::select(variable, model_table) %>%
+    unnest(cols = c(model_table))
+  
+  # Appliquer la fonction pour structurer le tableau (header + modèles)
+  formatted_table <- model_tables %>%
+    add_variable_sections(var_col = "variable", model_col = "model")
+  
+  # Table GT
+  gt_table <- gt(formatted_table) %>%
+    fmt_markdown(columns = model) %>%
+    fmt_missing(
+      columns = everything(),
+      missing_text = ""
+    ) %>%
+    tab_style(
+      style = list(
+        cell_text(weight = "bold"),
+        cell_fill(color = "grey90")
+      ),
+      locations = cells_body(
+        rows = is.na(K) & grepl("\\*\\*", model)
+      )
+    ) %>%
+    fmt_number(
+      columns = "K",
+      decimals = 0
+    ) %>%
+    fmt_number(
+      columns = c(L, AIC, delta_AIC, w, R2m, R2c),
+      decimals = 2
+    ) %>%
+    fmt_scientific(
+      columns = "p_LRT_all",
+      decimals = 2
+    ) %>%
+    tab_header(
+      title = md(paste0("**Modèles mixtes – Espèce : ", sp, "**"))
+    )
+  
+  # Export PNG
+  gtsave(
+    gt_table,
+    filename = file.path(diag_model_dir, paste0("MODEL_SUMMARY_", sp, ".png"))
+  )
+  
+  message("✅ PNG généré pour l'espèce : ", sp)
+}
 
 # Table finale
 results <- bind_rows(results_list) |>
@@ -200,7 +253,6 @@ write_csv(
 )
 
 message("📄 Tables p-values et R2 par modèle enregistrées.")
-
 
 df_tab <- results %>%
   dplyr::select(species, variable, best_AICc_model,
@@ -229,6 +281,28 @@ table_R2 <- df_tab %>%
 gtsave(table_R2,
        filename = file.path(diag_model_dir, "TABLE_R2_BESTMODELS.png"))
 
+table_R3 <- df_tab %>%
+  filter(best_AICc_model != "null") %>%
+  mutate(
+    R2m_best     = round(R2m_best, 3),
+    R2c_best     = round(R2c_best, 3),
+    p_model_best = signif(p_model_best, 3)
+  ) %>%
+  gt() %>%
+  tab_header(
+    title = md("**R² marginal & conditionnel — meilleur modèle AICc**")
+  ) %>%
+  cols_label(
+    species         = "Espèce",
+    variable        = "Variable",
+    best_AICc_model = "Modèle retenu",
+    R2m_best        = "R² marginal",
+    R2c_best        = "R² conditionnel",
+    p_model_best    = "p (LRT)"
+  )
+
+
+gtsave(table_R3, filename = file.path(diag_model_dir, "TABLE_R2_BESTMODELS_WO_NULL.png"))
 
 # ----------------------------------------------------------------------------
 # PARTIE 4 — Analyse post-hoc
@@ -285,8 +359,21 @@ write_csv(contrast_final, file.path(diag_model_dir, "CONTRASTS_ALLVARS.csv"))
 message("\n📄 Lettres CLD et contrastes enregistrés.\n")
 
 # TABLE CONTRASTS
-contrast_table_df <- format_contrasts_table(contrast_final)
-table_gt <- make_gt_contrast_table(contrast_table_df, diag_model_dir)
+contrast_table_df <- format_contrasts_table(contrast_final) 
+table_gt <- make_gt_contrast_table(contrast_table_df, diag_model_dir, "TABLE_PAIRWISE_CONTRASTS.png")
+
+contrast_table_df_filtered <- contrast_table_df %>%
+  mutate(p.value = as.numeric(p.value))   %>%
+  filter(p.value < 0.05)  # Garde uniquement les lignes où p.value >= 0.05
+
+contrast_table_df_filtered <- format_contrasts_table(contrast_table_df_filtered)
+# Vérification rapide
+if (nrow(contrast_table_df_filtered) == 0) {
+  message("⚠️ Aucune comparaison significative (p < 0.05) à afficher.")
+} else {
+  make_gt_contrast_table(contrast_table_df_filtered, diag_model_dir, "TABLE_PAIRWISE_CONTRASTS_p_LT_0.05.png")
+}
+
 
 # BOXPLOTS SITE
 model_map <- results %>%
@@ -306,19 +393,7 @@ plot_ontogeny(
   site_colors   = site_colors
 )
 
-# MODELE BOTH (effets additifs : site + ont) → lignes parallèles
-
-plot_both(
-  results        = results,
-  responses      = responses,
-  species_labels = species_labels,
-  diag_model_dir       = diag_model_dir,
-  my_list        = my_list,
-  site_colors    = site_colors
-)
-
-
-# MODELE FULL (interaction site × ont) → pentes différentes
+# MODELE FULL (effets additifs : site + ont) → lignes parallèles
 
 plot_full(
   results        = results,
