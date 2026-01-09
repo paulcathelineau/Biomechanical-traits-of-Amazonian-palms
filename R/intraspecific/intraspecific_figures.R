@@ -134,11 +134,24 @@ format_contrasts_table <- function(contrast_final) {
 }
 
 # ----------------------------------------------------------------------
-# 8 : Construire le tableau GT
+# 8 : Construire le tableau GT avec étoiles
 # ----------------------------------------------------------------------
 make_gt_contrast_table <- function(df, diag_model_dir, name) {
   
+  # --- Conversion p-values et ajout étoiles ---
   df <- df %>%
+    mutate(
+      p.value_raw = p.value,  # sauvegarde
+      p.value_num = case_when(
+        grepl("^<", p.value) ~ as.numeric(sub("^<", "", p.value)),
+        TRUE                 ~ suppressWarnings(as.numeric(p.value))
+      ),
+      p.value_star = ifelse(
+        is.na(p.value_num),
+        NA_character_,
+        paste0(signif(p.value_num, 3), " ", sapply(p.value_num, add_significance))
+      )
+    ) %>%
     dplyr::select(
       species,
       variable,
@@ -147,11 +160,11 @@ make_gt_contrast_table <- function(df, diag_model_dir, name) {
       SE,
       df,
       t.ratio,
-      p.value,
-      # p_global_LRT,
+      p.value_star,   # On utilise cette colonne dans GT
       best_model
     )
   
+  # --- Construction GT ---
   table_gt <- df %>%
     gt() %>%
     tab_header(
@@ -165,8 +178,7 @@ make_gt_contrast_table <- function(df, diag_model_dir, name) {
       SE           = "SE",
       df           = "df",
       t.ratio      = "t-ratio",
-      p.value      = "p (Tukey)",
-      # p_global_LRT = "p globale (LRT)",
+      p.value_star = "p (Tukey)",
       best_model   = "Modèle retenu"
     ) %>%
     tab_options(
@@ -181,23 +193,12 @@ make_gt_contrast_table <- function(df, diag_model_dir, name) {
     ) %>%
     cols_align(
       align = "right",
-      columns = c(estimate, SE, df, t.ratio, p.value)
-    ) %>%
-    # Mise en rouge des p-values < 0.05
-    tab_style(
-      style = list(
-        cell_text(color = "red", weight = "bold")
-      ),
-      locations = cells_body(
-        columns = p.value,
-        rows = as.numeric(gsub("<1e-4", "0.00001", p.value)) < 0.05
-      )
+      columns = c(estimate, SE, df, t.ratio)
     )
   
-  # Export
+  # --- Export PNG ---
   out_path <- file.path(diag_model_dir, name)
   gtsave(table_gt, out_path)
-  
   message("✅ Table de contrastes enregistrée : ", out_path)
   
   return(table_gt)
@@ -238,7 +239,7 @@ plot_boxplots_site <- function(df_all_species, responses, model_map,
     p <- ggplot(df_sel, aes(x = site, y = .data[[varname]])) +
       geom_boxplot(fill = "grey85", color = "black", outlier.shape = NA) +
       geom_jitter(width = .15, size = 1.3, alpha = .6) +
-      facet_wrap(~species, scales = "free_y") +
+      facet_wrap(~species, scales = "fixed") +
       geom_text(
         data = cld_df,
         aes(x = site, y = y_top, label = .group),

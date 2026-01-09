@@ -220,10 +220,7 @@ for (sp in unique(results_by_species$species)) {
       columns = c(L, AIC, delta_AIC, w, R2m, R2c),
       decimals = 2
     ) %>%
-    fmt_scientific(
-      columns = "p_LRT_all",
-      decimals = 2
-    ) %>%
+    cols_label(P_LRT_star = "p (LRT)") %>% 
     tab_header(
       title = md(paste0("**Modèles mixtes – Espèce : ", sp, "**"))
     )
@@ -259,50 +256,57 @@ df_tab <- results %>%
                 R2m_best, R2c_best, p_model_best) %>%
   arrange(species, variable)
 
-table_R2 <- df_tab %>%
+df_tab <- results %>%
+  dplyr::select(species, variable, best_AICc_model,
+                R2m_best, R2c_best, p_model_best) %>%
+  arrange(species, variable) %>%
   mutate(
     R2m_best     = round(R2m_best, 3),
     R2c_best     = round(R2c_best, 3),
-    p_model_best = signif(p_model_best, 3)
-  ) %>%
+    # Formater p-values avec étoiles directement
+    p_model_best = ifelse(
+      is.na(p_model_best),
+      NA_character_,
+      paste0(signif(p_model_best, 3), " ", sapply(p_model_best, add_significance))
+    )
+  )
+
+
+# Table complète
+table_R2 <- df_tab %>%
   gt() %>%
   tab_header(
     title = md("**R² marginal & conditionnel — meilleur modèle AICc**")
   ) %>%
   cols_label(
-    species         = "Espèce",
-    variable        = "Variable",
-    best_AICc_model = "Modèle retenu",
-    R2m_best        = "R² marginal",
-    R2c_best        = "R² conditionnel",
-    p_model_best    = "p (LRT)"
+    species             = "Espèce",
+    variable            = "Variable",
+    best_AICc_model     = "Modèle retenu",
+    R2m_best            = "R² marginal",
+    R2c_best            = "R² conditionnel",
+    p_model_best   = "p (LRT)"
   )
 
-gtsave(table_R2,
-       filename = file.path(diag_model_dir, "TABLE_R2_BESTMODELS.png"))
+gtsave(table_R2, filename = file.path(diag_model_dir, "TABLE_R2_BESTMODELS.png"))
 
+# Table sans modèles 'null'
 table_R3 <- df_tab %>%
   filter(best_AICc_model != "null") %>%
-  mutate(
-    R2m_best     = round(R2m_best, 3),
-    R2c_best     = round(R2c_best, 3),
-    p_model_best = signif(p_model_best, 3)
-  ) %>%
   gt() %>%
   tab_header(
-    title = md("**R² marginal & conditionnel — meilleur modèle AICc**")
+    title = md("**R² marginal & conditionnel — meilleur modèle AICc (sans null)**")
   ) %>%
   cols_label(
-    species         = "Espèce",
-    variable        = "Variable",
-    best_AICc_model = "Modèle retenu",
-    R2m_best        = "R² marginal",
-    R2c_best        = "R² conditionnel",
-    p_model_best    = "p (LRT)"
+    species             = "Espèce",
+    variable            = "Variable",
+    best_AICc_model     = "Modèle retenu",
+    R2m_best            = "R² marginal",
+    R2c_best            = "R² conditionnel",
+    p_model_best   = "p (LRT)"
   )
 
-
 gtsave(table_R3, filename = file.path(diag_model_dir, "TABLE_R2_BESTMODELS_WO_NULL.png"))
+
 
 # ----------------------------------------------------------------------------
 # PARTIE 4 — Analyse post-hoc
@@ -363,16 +367,42 @@ contrast_table_df <- format_contrasts_table(contrast_final)
 table_gt <- make_gt_contrast_table(contrast_table_df, diag_model_dir, "TABLE_PAIRWISE_CONTRASTS.png")
 
 contrast_table_df_filtered <- contrast_table_df %>%
-  mutate(p.value = as.numeric(p.value))   %>%
-  filter(p.value < 0.05)  # Garde uniquement les lignes où p.value >= 0.05
+  mutate(
+    p.value_num = case_when(
+      grepl("^<", p.value) ~ as.numeric(sub("^<", "", p.value)),
+      TRUE                 ~ suppressWarnings(as.numeric(p.value))
+    )
+  ) %>%
+  filter(p.value_num < 0.05)  # Garde uniquement les lignes significatives
 
 contrast_table_df_filtered <- format_contrasts_table(contrast_table_df_filtered)
-# Vérification rapide
+
 if (nrow(contrast_table_df_filtered) == 0) {
   message("⚠️ Aucune comparaison significative (p < 0.05) à afficher.")
 } else {
   make_gt_contrast_table(contrast_table_df_filtered, diag_model_dir, "TABLE_PAIRWISE_CONTRASTS_p_LT_0.05.png")
 }
+
+# contrast_table_df <- format_contrasts_table(contrast_final) 
+# table_gt <- make_gt_contrast_table(contrast_table_df, diag_model_dir, "TABLE_PAIRWISE_CONTRASTS.png")
+# 
+# contrast_table_df_filtered <- contrast_table_df %>%
+#   mutate(
+#     p.value_raw = p.value,  # sauvegarde si besoin
+#     p.value = case_when(
+#       grepl("^<", p.value) ~ as.numeric(sub("^<", "", p.value)),
+#       TRUE                 ~ suppressWarnings(as.numeric(p.value))
+#     )
+#   ) %>%
+#   filter(p.value < 0.05)  # Garde uniquement les lignes où p.value >= 0.05
+# 
+# contrast_table_df_filtered <- format_contrasts_table(contrast_table_df_filtered)
+# # Vérification rapide
+# if (nrow(contrast_table_df_filtered) == 0) {
+#   message("⚠️ Aucune comparaison significative (p < 0.05) à afficher.")
+# } else {
+#   make_gt_contrast_table(contrast_table_df_filtered, diag_model_dir, "TABLE_PAIRWISE_CONTRASTS_p_LT_0.05.png")
+# }
 
 
 # BOXPLOTS SITE

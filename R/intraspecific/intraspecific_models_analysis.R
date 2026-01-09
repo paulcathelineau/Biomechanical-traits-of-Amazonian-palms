@@ -21,6 +21,20 @@ safe_r2 <- function(mod) {
   }, error = function(e) c(R2_marginal = NA_real_, R2_conditional = NA_real_))
 }
 
+add_significance <- function(p_value) {
+  if (is.na(p_value)) {
+    return(NA_character_)
+  } else if (p_value < 0.001) {
+    return("***")
+  } else if (p_value < 0.01) {
+    return("**")
+  } else if (p_value < 0.05) {
+    return("*")
+  } else {
+    return("ns")
+  }
+}
+
 add_variable_sections <- function(df,
                                   var_col = "variable",
                                   model_col = "model") {
@@ -47,13 +61,13 @@ add_variable_sections <- function(df,
       w        = NA_real_,
       R2m      = NA_real_,
       R2c      = NA_real_,
-      p_LRT_all    = NA_real_
+      P_LRT_star = NA_character_
     )
     
     # Lignes des modèles
     models <- df2 %>%
       filter(.data[[var_col]] == v) %>%
-      dplyr::select(model, K, L, AIC, delta_AIC, w, R2m, R2c, p_LRT_all)
+      dplyr::select(model, K, L, AIC, delta_AIC, w, R2m, R2c, P_LRT_star)
     
     bind_rows(header, models)
   })
@@ -176,11 +190,22 @@ analyze_model <- function(df_sp, sp_name, varname, verbose = FALSE) {
     }
   })
   
+  # # Injection dans model_table
+  # model_table <- model_table %>%
+  #   mutate(
+  #     p_LRT_all = p_LRT_all_vec[model],
+  #     p_LRT     = if_else(model == best_name, p_model_best, NA_real_)
+  #   )
   # Injection dans model_table
   model_table <- model_table %>%
     mutate(
       p_LRT_all = p_LRT_all_vec[model],
-      p_LRT     = if_else(model == best_name, p_model_best, NA_real_)
+      p_LRT     = if_else(model == best_name, p_model_best, NA_real_),
+      P_LRT_star = ifelse(
+        !is.na(p_LRT_all),
+        paste0(sci(p_LRT_all), " ", sapply(p_LRT_all, add_significance)),
+        NA_character_
+      )
     )
   
   
