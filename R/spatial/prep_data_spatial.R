@@ -170,4 +170,52 @@ add_xy_and_distance_to_centers <- function(df,
   return(df)
 }
 
+# ----------------------------------------------------------------------
+# 4 : Fonction pour calculer le seuil de la distance hors MC
+# ----------------------------------------------------------------------
+build_thresholds_by_site <- function(df,
+                                     enclosure_col = "ring_ditch_enclosure",
+                                     within_value  = "within enclosure",
+                                     dist_col      = "distance_rd",
+                                     site_col      = "site") {
+  
+  stopifnot(all(c(site_col, enclosure_col, dist_col) %in% names(df)))
+  
+  df |>
+    dplyr::mutate(
+      !!site_col := as.character(.data[[site_col]])
+    ) |>
+    dplyr::filter(.data[[enclosure_col]] == within_value) |>
+    dplyr::group_by(.data[[site_col]]) |>
+    dplyr::summarise(
+      spatial_threshold_m = max(.data[[dist_col]], na.rm = TRUE),
+      .groups = "drop"
+    )
+}
+
+# ----------------------------------------------------------------------
+# 5 : Fonction pour calculer les coordonnées par site 
+# ----------------------------------------------------------------------
+
+build_coords_by_site <- function(df,
+                                 site_col = "site",
+                                 x_col = "X_m",
+                                 y_col = "Y_m") {
+  
+  stopifnot(all(c(site_col, x_col, y_col) %in% names(df)))
+  
+  df <- df |>
+    dplyr::mutate(
+      !!site_col := as.character(.data[[site_col]]),
+      !!x_col := as.numeric(.data[[x_col]]),
+      !!y_col := as.numeric(.data[[y_col]])
+    ) |>
+    dplyr::filter(
+      !is.na(.data[[site_col]]),
+      !is.na(.data[[x_col]]),
+      !is.na(.data[[y_col]])
+    )
+  
+  split(df[, c(site_col, x_col, y_col)], df[[site_col]])
+}
 

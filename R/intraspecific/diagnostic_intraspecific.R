@@ -35,9 +35,9 @@ diagnostic_intra <- function(df_sp, response, sp_name,
   }
   
   # -----------------------------
-  # 2) Modèle FULL : site * ont
+  # 2) Modèle FULL : site + ont
   # -----------------------------
-  fm <- as.formula(paste(response, "~ site * ont + (1|base_id)"))
+  fm <- as.formula(paste(response, "~ site + ont + (1|base_id)"))
   
   m1 <- lmer(
     fm,
@@ -177,7 +177,6 @@ diagnostic_transformed <- function(df_sp, response, sp_name,
     NULL
   })
 }
-
 
 
 # ----------------------------------------------------------------------

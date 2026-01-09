@@ -41,8 +41,7 @@ run_cld_contrasts <- function(df_all_species, responses, results, add_ont, speci
       f_use <- switch(
         best_mod,
         site = as.formula(paste0(varname, " ~ site + (1|base_id)")),
-        both = as.formula(paste0(varname, " ~ site + ont + (1|base_id)")),
-        full = as.formula(paste0(varname, " ~ site * ont + (1|base_id)"))
+        full = as.formula(paste0(varname, " ~ site + ont + (1|base_id)"))
       )
       
       # Fit modèle
@@ -106,7 +105,6 @@ run_cld_contrasts <- function(df_all_species, responses, results, add_ont, speci
   cld_final <- left_join(cld_final, species_map, by = "species_code")
   contrast_final <- left_join(contrast_final, species_map, by = "species_code")
   
-  
   # Sauvegardes
   out_dir <- file.path(diag_model_dir)
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
@@ -138,7 +136,21 @@ format_contrasts_table <- function(contrast_final) {
 # ----------------------------------------------------------------------
 # 8 : Construire le tableau GT
 # ----------------------------------------------------------------------
-make_gt_contrast_table <- function(df, diag_model_dir) {
+make_gt_contrast_table <- function(df, diag_model_dir, name) {
+  
+  df <- df %>%
+    dplyr::select(
+      species,
+      variable,
+      contrast,
+      estimate,
+      SE,
+      df,
+      t.ratio,
+      p.value,
+      # p_global_LRT,
+      best_model
+    )
   
   table_gt <- df %>%
     gt() %>%
@@ -154,7 +166,7 @@ make_gt_contrast_table <- function(df, diag_model_dir) {
       df           = "df",
       t.ratio      = "t-ratio",
       p.value      = "p (Tukey)",
-      p_global_LRT = "p globale (LRT)",
+      # p_global_LRT = "p globale (LRT)",
       best_model   = "Modèle retenu"
     ) %>%
     tab_options(
@@ -169,7 +181,7 @@ make_gt_contrast_table <- function(df, diag_model_dir) {
     ) %>%
     cols_align(
       align = "right",
-      columns = c(estimate, SE, df, t.ratio, p.value, p_global_LRT)
+      columns = c(estimate, SE, df, t.ratio, p.value)
     ) %>%
     # Mise en rouge des p-values < 0.05
     tab_style(
@@ -183,7 +195,7 @@ make_gt_contrast_table <- function(df, diag_model_dir) {
     )
   
   # Export
-  out_path <- file.path(diag_model_dir, "TABLE_PAIRWISE_CONTRASTS.png")
+  out_path <- file.path(diag_model_dir, name)
   gtsave(table_gt, out_path)
   
   message("✅ Table de contrastes enregistrée : ", out_path)
@@ -358,29 +370,29 @@ plot_ontogeny <- function(results, responses, species_labels,
 }
 
 # ----------------------------------------------------------------------
-# 10 : Graphique modèle both
+# 10 : Graphique modèle full
 # ----------------------------------------------------------------------
 
-plot_both <- function(results, responses, species_labels,
+plot_full <- function(results, responses, species_labels,
                       diag_model_dir, my_list, site_colors) {
   
-  dir_both_plot <- file.path(diag_model_dir, "PLOTS_BOTH")
-  dir.create(dir_both_plot, recursive = TRUE, showWarnings = FALSE)
+  dir_full_plot <- file.path(diag_model_dir, "PLOTS_FULL")
+  dir.create(dir_full_plot, recursive = TRUE, showWarnings = FALSE)
   
   for (varname in responses) {
     
     # Espèces où le meilleur modèle = BOTH (site + ontogénie additifs)
     sp_sel <- results %>%
-      filter(variable == varname, best_AICc_model == "both") %>%
+      filter(variable == varname, best_AICc_model == "full") %>%
       pull(species) %>%
       unique()
     
     if (length(sp_sel) == 0) {
-      message("⛔ Aucune espèce BOTH pour : ", varname)
+      message("⛔ Aucune espèce  FULL pour : ", varname)
       next
     }
     
-    message("\n📌 Tracé BOTH : ", varname, " — Espèces : ", paste(sp_sel, collapse = ", "))
+    message("\n📌 Tracé FULL  : ", varname, " — Espèces : ", paste(sp_sel, collapse = ", "))
     
     plot_list <- list()
     
@@ -404,11 +416,11 @@ plot_both <- function(results, responses, species_labels,
         droplevels()
       
       if (nrow(df_sp2) < 10) {
-        message("⚠ Trop peu de données BOTH pour ", sp_code)
+        message("⚠ Trop peu de données Full pour ", sp_code)
         next
       }
       
-      # Modèle BOTH
+      # Modèle Full
       f_use <- as.formula(paste0(varname, " ~ site + ont + (1|base_id)"))
       m <- tryCatch(lmer(f_use, df_sp2, REML = TRUE), error = function(e) NULL)
       if (is.null(m)) {
@@ -447,7 +459,7 @@ plot_both <- function(results, responses, species_labels,
         theme_bw(base_size = 22) +
         labs(
           title = species_labels[sp_code],
-          subtitle = paste(varname, "— Modèle BOTH (effets additifs)"),
+          subtitle = paste(varname, "— Modèle FULL (effets additifs)"),
           x = "Ontogénie",
           y = varname,
           color = "Site",
@@ -465,142 +477,6 @@ plot_both <- function(results, responses, species_labels,
     
     # Export PNG
     ggsave(
-      filename = file.path(dir_both_plot, paste0("PLOT_BOTH_", varname, ".png")),
-      plot = cowplot::plot_grid(plotlist = plot_list, ncol = 2),
-      width = 22, height = 14, dpi = 300
-    )
-    
-    message("✅ Graphique BOTH enregistré pour : ", varname)
-  }
-}
-
-# ----------------------------------------------------------------------
-# 11 : Graphique modèle full
-# ----------------------------------------------------------------------
-
-plot_full <- function(results, responses, species_labels,
-                      diag_model_dir, my_list, site_colors) {
-  
-  dir_full_plot <- file.path(diag_model_dir, "PLOTS_FULL")
-  dir.create(dir_full_plot, recursive = TRUE, showWarnings = FALSE)
-  
-  for (varname in responses) {
-    
-    # Sélectionner les espèces dont le meilleur modèle = FULL (interaction site × ont)
-    sp_sel <- results %>%
-      filter(variable == varname, best_AICc_model == "full") %>%
-      pull(species) %>%
-      unique()
-    
-    if (length(sp_sel) == 0) {
-      message("⛔ Aucune espèce FULL pour : ", varname)
-      next
-    }
-    
-    message("\n📌 Tracé FULL : ", varname, 
-            " — Espèces : ", paste(sp_sel, collapse = ", "))
-    
-    plot_list <- list()
-    
-    for (sp_code in sp_sel) {
-      
-      # Vérifier la présence des données de l'espèce
-      if (!sp_code %in% names(my_list)) {
-        message("⚠ Données introuvables pour espèce : ", sp_code)
-        next
-      }
-      
-      # Ajouter colonne ontogeny
-      df_sp2 <- tryCatch(add_ont(my_list[[sp_code]], sp_code), error = function(e) NULL)
-      if (is.null(df_sp2)) {
-        message("⚠ Erreur add_ont() pour ", sp_code)
-        next
-      }
-      
-      df_sp2 <- df_sp2 %>%
-        filter(!is.na(.data[[varname]]), !is.na(ont)) %>%
-        droplevels()
-      
-      if (nrow(df_sp2) < 10) {
-        message("⚠ Trop peu de données FULL pour ", sp_code)
-        next
-      }
-      
-      # Modèle FULL : interaction site × ontogeny
-      f_use <- as.formula(paste0(varname, " ~ site * ont + (1|base_id)"))
-      m <- tryCatch(lmer(f_use, df_sp2, REML = TRUE), error = function(e) NULL)
-      if (is.null(m)) {
-        message("⚠ Modèle FULL échoué pour ", sp_code)
-        next
-      }
-      
-      # Prédictions
-      pred <- tryCatch(ggpredict(m, terms = c("ont", "site")), error = function(e) NULL)
-      if (is.null(pred)) {
-        message("⚠ Prédiction ggpredict() impossible pour ", sp_code)
-        next
-      }
-      
-      df_pred <- as.data.frame(pred)
-      df_pts  <- df_sp2 %>% mutate(response = .data[[varname]])
-      
-      # Ajuster la palette aux sites réellement observés
-      sites_used <- unique(df_pts$site)
-      site_col_used <- site_colors[names(site_colors) %in% sites_used]
-      
-      # === PLOT FULL (sans facet) ===
-      p <- ggplot() +
-        
-        # POINTS AVEC JITTER
-        geom_point(
-          data = df_pts,
-          aes(x = ont, y = response, color = site),
-          alpha = 0.6, size = 3.7,
-          position = position_jitter(width = 0.05, height = 0)
-        ) +
-        
-        # LIGNES DE PRÉDICTION (couleurs par groupe/site)
-        geom_line(
-          data = df_pred,
-          aes(x = x, y = predicted, color = group),
-          linewidth = 1.4
-        ) +
-        
-        # BANDES DE CONFIANCE
-        geom_ribbon(
-          data = df_pred,
-          aes(x = x, ymin = conf.low, ymax = conf.high, fill = group),
-          alpha = 0.15
-        ) +
-        
-        scale_color_manual(values = site_col_used, drop = TRUE) +
-        scale_fill_manual(values = site_col_used, drop = TRUE) +
-        
-        theme_bw(base_size = 22) +
-        theme(
-          legend.position = "bottom"
-        ) +
-        
-        labs(
-          title = species_labels[sp_code],
-          subtitle = paste(varname, "— Modèle FULL (interaction site × ont)"),
-          x = "Ontogénie",
-          y = varname,
-          color = "Site",
-          fill  = "Site"
-        )
-      
-      plot_list[[length(plot_list) + 1]] <- p
-    }
-    
-    # Vérifier si au moins un graphique a été produit
-    if (length(plot_list) == 0) {
-      message("⛔ Aucun graphique FULL généré pour ", varname)
-      next
-    }
-    
-    # Export PNG
-    ggsave(
       filename = file.path(dir_full_plot, paste0("PLOT_FULL_", varname, ".png")),
       plot = cowplot::plot_grid(plotlist = plot_list, ncol = 2),
       width = 22, height = 14, dpi = 300
@@ -608,6 +484,142 @@ plot_full <- function(results, responses, species_labels,
     
     message("✅ Graphique FULL enregistré pour : ", varname)
   }
-  
-  message("\n🎉 Graphiques FULL (interaction complète) générés avec succès.\n")
 }
+
+# # ----------------------------------------------------------------------
+# # 11 : Graphique modèle full
+# # ----------------------------------------------------------------------
+# 
+# plot_full <- function(results, responses, species_labels,
+#                       diag_model_dir, my_list, site_colors) {
+#   
+#   dir_full_plot <- file.path(diag_model_dir, "PLOTS_FULL")
+#   dir.create(dir_full_plot, recursive = TRUE, showWarnings = FALSE)
+#   
+#   for (varname in responses) {
+#     
+#     # Sélectionner les espèces dont le meilleur modèle = FULL (interaction site × ont)
+#     sp_sel <- results %>%
+#       filter(variable == varname, best_AICc_model == "full") %>%
+#       pull(species) %>%
+#       unique()
+#     
+#     if (length(sp_sel) == 0) {
+#       message("⛔ Aucune espèce FULL pour : ", varname)
+#       next
+#     }
+#     
+#     message("\n📌 Tracé FULL : ", varname, 
+#             " — Espèces : ", paste(sp_sel, collapse = ", "))
+#     
+#     plot_list <- list()
+#     
+#     for (sp_code in sp_sel) {
+#       
+#       # Vérifier la présence des données de l'espèce
+#       if (!sp_code %in% names(my_list)) {
+#         message("⚠ Données introuvables pour espèce : ", sp_code)
+#         next
+#       }
+#       
+#       # Ajouter colonne ontogeny
+#       df_sp2 <- tryCatch(add_ont(my_list[[sp_code]], sp_code), error = function(e) NULL)
+#       if (is.null(df_sp2)) {
+#         message("⚠ Erreur add_ont() pour ", sp_code)
+#         next
+#       }
+#       
+#       df_sp2 <- df_sp2 %>%
+#         filter(!is.na(.data[[varname]]), !is.na(ont)) %>%
+#         droplevels()
+#       
+#       if (nrow(df_sp2) < 10) {
+#         message("⚠ Trop peu de données FULL pour ", sp_code)
+#         next
+#       }
+#       
+#       # Modèle FULL : interaction site × ontogeny
+#       f_use <- as.formula(paste0(varname, " ~ site * ont + (1|base_id)"))
+#       m <- tryCatch(lmer(f_use, df_sp2, REML = TRUE), error = function(e) NULL)
+#       if (is.null(m)) {
+#         message("⚠ Modèle FULL échoué pour ", sp_code)
+#         next
+#       }
+#       
+#       # Prédictions
+#       pred <- tryCatch(ggpredict(m, terms = c("ont", "site")), error = function(e) NULL)
+#       if (is.null(pred)) {
+#         message("⚠ Prédiction ggpredict() impossible pour ", sp_code)
+#         next
+#       }
+#       
+#       df_pred <- as.data.frame(pred)
+#       df_pts  <- df_sp2 %>% mutate(response = .data[[varname]])
+#       
+#       # Ajuster la palette aux sites réellement observés
+#       sites_used <- unique(df_pts$site)
+#       site_col_used <- site_colors[names(site_colors) %in% sites_used]
+#       
+#       # === PLOT FULL (sans facet) ===
+#       p <- ggplot() +
+#         
+#         # POINTS AVEC JITTER
+#         geom_point(
+#           data = df_pts,
+#           aes(x = ont, y = response, color = site),
+#           alpha = 0.6, size = 3.7,
+#           position = position_jitter(width = 0.05, height = 0)
+#         ) +
+#         
+#         # LIGNES DE PRÉDICTION (couleurs par groupe/site)
+#         geom_line(
+#           data = df_pred,
+#           aes(x = x, y = predicted, color = group),
+#           linewidth = 1.4
+#         ) +
+#         
+#         # BANDES DE CONFIANCE
+#         geom_ribbon(
+#           data = df_pred,
+#           aes(x = x, ymin = conf.low, ymax = conf.high, fill = group),
+#           alpha = 0.15
+#         ) +
+#         
+#         scale_color_manual(values = site_col_used, drop = TRUE) +
+#         scale_fill_manual(values = site_col_used, drop = TRUE) +
+#         
+#         theme_bw(base_size = 22) +
+#         theme(
+#           legend.position = "bottom"
+#         ) +
+#         
+#         labs(
+#           title = species_labels[sp_code],
+#           subtitle = paste(varname, "— Modèle FULL (interaction site × ont)"),
+#           x = "Ontogénie",
+#           y = varname,
+#           color = "Site",
+#           fill  = "Site"
+#         )
+#       
+#       plot_list[[length(plot_list) + 1]] <- p
+#     }
+#     
+#     # Vérifier si au moins un graphique a été produit
+#     if (length(plot_list) == 0) {
+#       message("⛔ Aucun graphique FULL généré pour ", varname)
+#       next
+#     }
+#     
+#     # Export PNG
+#     ggsave(
+#       filename = file.path(dir_full_plot, paste0("PLOT_FULL_", varname, ".png")),
+#       plot = cowplot::plot_grid(plotlist = plot_list, ncol = 2),
+#       width = 22, height = 14, dpi = 300
+#     )
+#     
+#     message("✅ Graphique FULL enregistré pour : ", varname)
+#   }
+#   
+#   message("\n🎉 Graphiques FULL (interaction complète) générés avec succès.\n")
+# }
