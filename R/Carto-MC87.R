@@ -1,25 +1,43 @@
+# ============================================================================
+# Carto-MC87.R
+# ----------------------------------------------------------------------------
+# Author  : Paul Cathelineau
+# ROLE    : Cartography of the MC87 ring-ditch site — two standalone base-R maps
+#           (coloured topography + hillshade + contours + RD enclosure/centre +
+#           palm points; and a contours-only version).
+# INPUTS  : Data/2026-02-10 Biomechanics data.xlsx      (palm points, sheet 1)
+#           Data/2026-04-09 RD centers_enclosures.xlsx  (RD line + centre)
+#           AWS DEM tiles (via elevatr::get_elev_raster)
+# OUTPUTS : carte_MC87_full.png, carte_MC87_sans_couleur.png (working directory)
+# REQUIRES: readxl, dplyr, sf, elevatr, terra, here.
+# WORKFLOW
+#   A  sp.X toggle + utility functions (scale bar, north arrow)
+#   1  Display area   2  RD line   3  MC87 points (sp.X filtered)   4  RD centre
+#   5  AWS DEM (+ 5b hillshade)    6  Topographic palette
+#   7  Full colour map            8  Contours-only map
+# ============================================================================
+
 library(readxl)
 library(dplyr)
 library(sf)
 library(elevatr)
 library(terra)
-library(raster)
 library(here)
 
 xls_palm <- here("Data", "2026-02-10 Biomechanics data.xlsx")
 xls_rd   <- here("Data", "2026-04-09 RD centers_enclosures.xlsx")
 # ----------------------------------------------------------------------------
-# BLOC A — SP.X
+# BLOCK A — SP.X
 # ----------------------------------------------------------------------------
 
 exclude_sp.X <- TRUE
-sp.X_label   <- "sp. X (rodriguesii?)"   # ← valeur exacte dans la colonne "Species"
+sp.X_label   <- "sp. X (rodriguesii?)"   # exact value in the "Species" column
 
 # =========================================================
-# FONCTIONS UTILITAIRES
+# UTILITY FUNCTIONS
 # =========================================================
 
-# --- Scale bar : ligne + ticks (lisible, sobre) -----------
+# --- Scale bar: line + ticks (clean, readable) ------------
 add_scale_bar_line <- function(xlim, ylim,
                                length_km    = 0.5,
                                text_cex     = 0.8,
@@ -58,7 +76,7 @@ add_scale_bar_line <- function(xlim, ylim,
   }
 }
 
-# --- Flèche Nord -------------------------------------------
+# --- North arrow -------------------------------------------
 add_north_arrow <- function(xlim, ylim,
                             pad_x = 0.85,
                             pad_y = 0.15,
@@ -86,7 +104,7 @@ add_north_arrow <- function(xlim, ylim,
 }
 
 # =========================================================
-# 1. ZONE D'AFFICHAGE
+# 1. DISPLAY AREA
 # =========================================================
 zone_poly_MC87 <- st_as_sf(
   st_sfc(st_polygon(list(rbind(
@@ -104,7 +122,7 @@ xlim      <- c(bb["xmin"], bb["xmax"])
 ylim      <- c(bb["ymin"], bb["ymax"])
 
 # =========================================================
-# 2. LIGNE RD
+# 2. RD LINE
 # =========================================================
 ligne_vertex <- read_excel(xls_rd) |>
   dplyr::filter(Site == "MC87", Type == "RD enclosure polygon") |>
@@ -117,7 +135,7 @@ ligne_vertex <- read_excel(xls_rd) |>
   st_cast("LINESTRING")
 
 # =========================================================
-# 3. POINTS MC87 (Biomechanics) — sp.X filtrée ici
+# 3. MC87 POINTS (Biomechanics) — sp.X filtered here
 # =========================================================
 pts_MC87_raw <- read_excel(xls_palm, sheet = 1) |>
   dplyr::filter(Site == "MC87")
@@ -126,10 +144,10 @@ if (exclude_sp.X) {
   n_before <- nrow(pts_MC87_raw)
   pts_MC87_raw <- pts_MC87_raw |>
     dplyr::filter(Species != sp.X_label)
-  cat("ℹ️  sp.X exclue de la carte (exclude_sp.X = TRUE). Lignes :",
-      n_before, "→", nrow(pts_MC87_raw), "\n")
+  cat("[i] sp.X excluded from the map (exclude_sp.X = TRUE). Rows:",
+      n_before, "->", nrow(pts_MC87_raw), "\n")
 } else {
-  cat("ℹ️  sp.X incluse sur la carte (exclude_sp.X = FALSE).\n")
+  cat("[i] sp.X included on the map (exclude_sp.X = FALSE).\n")
 }
 
 pts_MC87 <- pts_MC87_raw |>
@@ -151,7 +169,7 @@ rd_center <- read_excel(xls_rd) |>
   st_as_sf(coords = c("x", "y"), crs = 4326)
 
 # =========================================================
-# 5. MNT AWS
+# 5. AWS DEM
 # =========================================================
 mnt <- get_elev_raster(zone_rect, z = 14, src = "aws")
 mnt <- rast(mnt)
@@ -163,7 +181,7 @@ if (!grepl("4326", crs(mnt, describe = TRUE)$code)) {
 mnt_crop <- crop(mnt, vect(zone_rect))
 
 if (global(mnt_crop, "isNA")[1,1] == 1) {
-  stop("Raster vide après crop")
+  stop("Empty raster after crop")
 }
 
 val_min <- floor(global(mnt_crop,   "min", na.rm = TRUE)[1,1] / 10) * 10
@@ -183,7 +201,7 @@ aspect <- terrain(mnt_r, v = "aspect", unit = "radians")
 hs     <- shade(slope, aspect, angle = 35, direction = 315)
 
 # =========================================================
-# 6. PALETTE TOPO CLASSIQUE (vert → ocre → brun → blanc)
+# 6. CLASSIC TOPOGRAPHIC PALETTE (green -> ochre -> brown -> white)
 # =========================================================
 topo_pal <- colorRampPalette(c(
   "#C6ECFF",
@@ -202,7 +220,7 @@ topo_pal <- colorRampPalette(c(
 ))(100)
 
 # =========================================================
-# 7. PLOT FULL — COULEUR
+# 7. FULL PLOT — COLOUR
 # =========================================================
 png("carte_MC87_full.png", width = 3000, height = 3000, res = 600)
 
@@ -285,7 +303,7 @@ add_north_arrow(xlim, ylim)
 dev.off()
 
 # =========================================================
-# 8. PLOT SANS COULEUR (contours seuls)
+# 8. PLOT WITHOUT COLOUR (contours only)
 # =========================================================
 png("carte_MC87_sans_couleur.png", width = 3000, height = 3000, res = 600)
 

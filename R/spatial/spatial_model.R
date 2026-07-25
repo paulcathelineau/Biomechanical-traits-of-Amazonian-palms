@@ -10,13 +10,12 @@
 #   0. Generic internal helpers (parsing, lookup, permutation, p-values,
 #      Moran test on residuals)
 #   1. Construction of distance and spatial weight matrices
-#   2. Exploratory matrices (not wired into the default pipeline)
-#   3. Moran tests (global)
-#   4. Getis-Ord (Gi / Gi*)
-#   5. SWM/MEM selection (Bauman 2018)
-#   6. Per-site LMM
-#   7. Species vs distance disentangling
-#   8. Per-species x site spatial GLS
+#   2. Moran tests (global)
+#   3. Getis-Ord (Gi / Gi*)
+#   4. SWM/MEM selection (Bauman 2018)
+#   5. Per-site LMM
+#   6. Species vs distance disentangling
+#   7. Per-species x site spatial GLS
 # ==============================================================================
 
 library(dplyr)
@@ -73,7 +72,7 @@ library(igraph)
 # ------------------------------------------------------------------------------
 # Convert an spdep neighbour object (nb) into a listw weighted by inverse
 # distance. Factorises the shared closing steps of
-# build_weights_minimal_connected / _delaunay / _gabriel / _rel.
+# build_weights_minimal_connected.
 # ------------------------------------------------------------------------------
 .nb_to_weighted_listw <- function(nb, coords, power = 1) {
   dists   <- spdep::nbdists(nb, coords)
@@ -251,7 +250,7 @@ test_moran_on_residuals <- function(resid, coords, alpha = 0.05) {
   list(
     I    = as.numeric(mt$estimate["Moran I statistic"]),
     p    = p,
-    flag = if (!is.na(p) && p < alpha) "\u26a0\ufe0f residual SAC" else "\u2705 OK"
+    flag = if (!is.na(p) && p < alpha) "[!] residual SAC" else "[OK] OK"
   )
 }
 
@@ -419,84 +418,7 @@ build_weights_mst <- function(coords_by_site, power = 1) {
 
 
 # ==============================================================================
-# 2. EXPLORATORY MATRICES
-#    Not wired by default into swm_candidates in the main script. Kept here
-#    for compatibility / occasional use; consider moving to a separate file
-#    (e.g. spatial_model_experimental.R) if they remain unused long-term.
-# ==============================================================================
-
-# ------------------------------------------------------------------------------
-# kNN matrices (fixed k neighbours) per site.
-# ------------------------------------------------------------------------------
-build_weights_knn <- function(coords_by_site, k = 4, style = "W") {
-  
-  lapply(coords_by_site, function(d) {
-    coords <- as.matrix(d[, c("X_m", "Y_m")])
-    nb     <- knn2nb(knearneigh(coords, k = k))
-    nb2listw(nb, style = style, zero.policy = TRUE)
-  })
-}
-
-# ------------------------------------------------------------------------------
-# Delaunay triangulation (requires >= 3 points).
-# ------------------------------------------------------------------------------
-build_weights_delaunay <- function(coords_by_site, power = 1) {
-  lapply(coords_by_site, function(d) {
-    coords <- as.matrix(d[, c("X_m", "Y_m")])
-    if (nrow(coords) < 3) return(NULL)
-    nb <- spdep::tri2nb(coords)
-    .nb_to_weighted_listw(nb, coords, power)
-  })
-}
-
-# ------------------------------------------------------------------------------
-# Gabriel graph (requires >= 3 points).
-# ------------------------------------------------------------------------------
-build_weights_gabriel <- function(coords_by_site, power = 1) {
-  lapply(coords_by_site, function(d) {
-    coords <- as.matrix(d[, c("X_m", "Y_m")])
-    if (nrow(coords) < 3) return(NULL)
-    nb <- spdep::graph2nb(spdep::gabrielneigh(coords), sym = TRUE)
-    .nb_to_weighted_listw(nb, coords, power)
-  })
-}
-
-# ------------------------------------------------------------------------------
-# Relative neighbourhood graph (requires >= 3 points).
-# ------------------------------------------------------------------------------
-build_weights_rel <- function(coords_by_site, power = 1) {
-  lapply(coords_by_site, function(d) {
-    coords <- as.matrix(d[, c("X_m", "Y_m")])
-    if (nrow(coords) < 3) return(NULL)
-    nb <- spdep::graph2nb(spdep::relativeneigh(coords), sym = TRUE)
-    .nb_to_weighted_listw(nb, coords, power)
-  })
-}
-
-# ------------------------------------------------------------------------------
-# .build_W_seuil — fixed hard-threshold binary matrices, one per valid key.
-# Used by run_getis_ord_multi_seuil() to sweep a grid of thresholds.
-# (Previously referenced but not defined — implemented here.)
-# ------------------------------------------------------------------------------
-.build_W_seuil <- function(dist_by_site, valid_keys, seuil, zero.policy = TRUE) {
-  
-  out <- lapply(valid_keys, function(key) {
-    D <- dist_by_site[[key]]
-    if (is.null(D) || nrow(D) < 2) return(NULL)
-    
-    W <- ifelse(D <= seuil & D != 0, 1, 0)
-    if (sum(W) == 0) return(NULL)   # everyone isolated at this threshold
-    
-    tryCatch(spdep::mat2listw(W, style = "W", zero.policy = zero.policy),
-             error = function(e) NULL)
-  })
-  names(out) <- valid_keys
-  out
-}
-
-
-# ==============================================================================
-# 3. MORAN TESTS (GLOBAL ONLY)
+# 2. MORAN TESTS (GLOBAL ONLY)
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -531,7 +453,7 @@ run_moran_tests <- function(x, listw_by_name, zero.policy = TRUE, nsim = 999) {
 }
 
 # ==============================================================================
-# 4. GETIS-ORD
+# 3. GETIS-ORD
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -591,8 +513,12 @@ run_getis_ord <- function(df, valid_keys, responses,
       
       gi_z     <- as.numeric(gi_mc)
       gistar_z <- as.numeric(gistar_mc)
-      gi_p     <- attr(gi_mc,     "internals")[, "Pr(z != E(Gi))"]
-      gistar_p <- attr(gistar_mc, "internals")[, "Pr(z != E(Gi))"]
+      # Significance from the 999 conditional random permutations (NOT the
+      # analytical normal-theory p): the "... Sim" column is the permutation-
+      # based two-sided p-value. The hot/cold-spot CLASSES themselves are still
+      # derived from the |Z| normal-reference thresholds below.
+      gi_p     <- attr(gi_mc,     "internals")[, "Pr(z != E(Gi)) Sim"]
+      gistar_p <- attr(gistar_mc, "internals")[, "Pr(z != E(Gi)) Sim"]
       
       n <- nrow(df_ss)
       results[[length(results) + 1]] <- data.frame(
@@ -612,87 +538,8 @@ run_getis_ord <- function(df, valid_keys, responses,
   dplyr::bind_rows(results)
 }
 
-# ------------------------------------------------------------------------------
-# Gi* computed over a grid of hard distance thresholds (exploratory sweep of
-# the spatial range). Returns a long data.frame with a `seuil` column.
-# Relies on .build_W_seuil (section 2) and .add_self_weight (section 0).
-# ------------------------------------------------------------------------------
-run_getis_ord_multi_seuil <- function(df,
-                                      valid_keys,
-                                      responses,
-                                      dist_by_species_site,
-                                      seuils      = c(50, 100, 150, 200, 300, 400, 500, 700, 1000),
-                                      nsim        = 999,
-                                      zero.policy = TRUE) {
-  
-  gi_breaks <- c(-Inf, -3.29, -2.58, -1.96, 1.96, 2.58, 3.29, Inf)
-  gi_labels <- c(
-    "Coldspot (p = 0.001)", "Coldspot (p = 0.01)", "Coldspot (p = 0.05)",
-    "N.s",
-    "Hotspot (p = 0.05)", "Hotspot (p = 0.01)", "Hotspot (p = 0.001)"
-  )
-  
-  results <- list()
-  pb <- txtProgressBar(min = 0, max = length(seuils), style = 3)
-  
-  for (s_idx in seq_along(seuils)) {
-    
-    s       <- seuils[s_idx]
-    W_seuil <- .build_W_seuil(dist_by_species_site, valid_keys, seuil = s,
-                              zero.policy = zero.policy)
-    
-    for (key in valid_keys) {
-      
-      parsed <- .parse_key(key)
-      sp <- parsed$species; st <- parsed$site
-      
-      df_ss <- df |> dplyr::filter(species == sp, site == st)
-      if (nrow(df_ss) < 5) next
-      
-      W_g <- W_seuil[[key]]
-      if (is.null(W_g)) next   # everyone isolated at this threshold
-      
-      W_gstar <- tryCatch(.add_self_weight(W_g, self_weight = "mean"), error = function(e) NULL)
-      if (is.null(W_gstar)) next
-      
-      for (resp in responses) {
-        
-        x <- df_ss[[resp]]
-        if (all(is.na(x)) || length(na.omit(x)) < 5) next
-        
-        x_filled <- dplyr::if_else(is.na(x), mean(x, na.rm = TRUE), x)
-        
-        gistar_mc <- tryCatch(
-          spdep::localG_perm(x_filled, W_gstar, nsim = nsim, zero.policy = zero.policy),
-          error = function(e) NULL
-        )
-        if (is.null(gistar_mc)) next
-        
-        gistar_z <- as.numeric(gistar_mc)
-        gistar_p <- attr(gistar_mc, "internals")[, "Pr(z != E(Gi))"]
-        
-        n <- nrow(df_ss)
-        results[[length(results) + 1]] <- data.frame(
-          seuil = s, species = sp, site = st, response = resp,
-          obs_id = seq_len(n), X_m = df_ss$X_m, Y_m = df_ss$Y_m,
-          value = x_filled,
-          Gistar_Z = gistar_z, Gistar_P = gistar_p,
-          Gistar_class = cut(gistar_z, breaks = gi_breaks, labels = gi_labels),
-          stringsAsFactors = FALSE
-        )
-      }
-    }
-    
-    setTxtProgressBar(pb, s_idx)
-  }
-  
-  close(pb)
-  dplyr::bind_rows(results)
-}
-
-
 # ==============================================================================
-# 5. SWM/MEM SELECTION (Bauman et al. 2018)
+# 4. SWM/MEM SELECTION (Bauman et al. 2018)
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -722,7 +569,7 @@ run_swm_selection_bauman <- function(df,
   k       <- length(swm_candidates)
   
   alpha_sidak <- 1 - (1 - alpha)^(1 / k)
-  cat(sprintf("\u2139\ufe0f  k=%d candidate SWMs | Sid\u00e1k alpha = %.4f\n", k, alpha_sidak))
+  cat(sprintf("[i]  k=%d candidate SWMs | Sid\u00e1k alpha = %.4f\n", k, alpha_sidak))
   
   for (key in valid_keys) {
     
@@ -783,7 +630,7 @@ run_swm_selection_bauman <- function(df,
         sapply(global_results, function(x) isTRUE(x$significant))
       ]
       if (length(significant_swms) == 0) {
-        cat(sprintf("\u26a0\ufe0f  No significant SWM: %s | %s\n", key, resp))
+        cat(sprintf("[!]  No significant SWM: %s | %s\n", key, resp))
         next
       }
       
@@ -831,7 +678,7 @@ run_swm_selection_bauman <- function(df,
         global_tests = global_results
       )
       
-      cat(sprintf("\u2705 %-20s | %-20s | best=%-12s | R\u00b2adj=%.3f\n",
+      cat(sprintf("[OK] %-20s | %-20s | best=%-12s | R\u00b2adj=%.3f\n",
                   key, resp, best_swm, best_r2))
     }
   }
@@ -879,11 +726,11 @@ summarize_swm_mem_selection <- function(swm_selection) {
   n_sig   <- sum(out$overall_significant, na.rm = TRUE)
   
   cat(sprintf(
-    "\n\u2139\ufe0f  %d species x site x trait combinations tested | %d candidate matrices per combination\n",
+    "\n[i]  %d species x site x trait combinations tested | %d candidate matrices per combination\n",
     n_total, if (n_total > 0) out$k_tested[1] else NA
   ))
   cat(sprintf(
-    "\u2705 %d / %d combinations with significant spatial structure (Sid\u00e1k + forward.sel)\n\n",
+    "[OK] %d / %d combinations with significant spatial structure (Sid\u00e1k + forward.sel)\n\n",
     n_sig, n_total
   ))
   
@@ -892,7 +739,7 @@ summarize_swm_mem_selection <- function(swm_selection) {
 
 
 # ==============================================================================
-# 6. PER-SITE LMM
+# 5. PER-SITE LMM
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -964,7 +811,7 @@ run_lmm_by_site <- function(df,
           as.formula(paste0(resp, " ~ ", spatial_pred, " + (1 | species)"))
         }
       } else {
-        cat("\u26a0\ufe0f  Site", st, "\u2014 a single species, model without random effect\n")
+        cat("[!]  Site", st, "\u2014 a single species, model without random effect\n")
         form <- if (has_ont) {
           as.formula(paste0(resp, " ~ ", spatial_pred, " + ", ont_col))
         } else {
@@ -1016,7 +863,7 @@ run_lmm_by_site <- function(df,
       ont_row  <- if (has_ont) coef_df[grepl(paste0("^", ont_col), coef_df$term), ] else NULL
       
       cat(sprintf(
-        "\u2705 LMM %-6s | %-25s | n=%3d | ICC=%.2f | \u03b2_%s=%+.3f p=%.4f%s\n",
+        "[OK] LMM %-6s | %-25s | n=%3d | ICC=%.2f | \u03b2_%s=%+.3f p=%.4f%s\n",
         st, resp, nrow(df_r), icc, spatial_pred,
         if (nrow(spat_row) > 0) spat_row$estimate[1] else NA,
         if (nrow(spat_row) > 0) spat_row$p_value[1]  else NA,
@@ -1031,7 +878,7 @@ run_lmm_by_site <- function(df,
 
 
 # ==============================================================================
-# 7. SPECIES VS DISTANCE DISENTANGLING
+# 6. SPECIES VS DISTANCE DISENTANGLING
 # ==============================================================================
 #
 # For each site x response x species, three nested models are fitted:
@@ -1084,7 +931,7 @@ run_species_distance_disentangling <- function(df,
           tidyr::drop_na()
         
         if (nrow(df_r) < 10) {
-          cat("    \u26a0\ufe0f  Not enough data (n =", nrow(df_r), ")\n")
+          cat("    [!]  Not enough data (n =", nrow(df_r), ")\n")
           next
         }
         
@@ -1098,7 +945,7 @@ run_species_distance_disentangling <- function(df,
         p_cor      <- if (!is.null(cor_test)) cor_test$p.value  else NA_real_
         
         if (!is.na(r_dist_ont) && abs(r_dist_ont) >= collinearity_thr)
-          cat(sprintf("    \u26a0\ufe0f  Collinearity distance x %s: r = %.2f (p = %.4f)\n",
+          cat(sprintf("    [!]  Collinearity distance x %s: r = %.2f (p = %.4f)\n",
                       ont_col, r_dist_ont, p_cor))
         
         form_full      <- as.formula(paste0(resp, " ~ distance_rd + ", ont_col))
@@ -1110,7 +957,7 @@ run_species_distance_disentangling <- function(df,
         mod_dist_only <- tryCatch(lm(form_dist_only, data = df_r), error = function(e) NULL)
         
         if (is.null(mod_full)) {
-          cat("    \u26a0\ufe0f  Full model did not converge\n")
+          cat("    [!]  Full model did not converge\n")
           next
         }
         
@@ -1315,7 +1162,7 @@ plot_slopes_by_species <- function(disentangling_results,
     subtitle_parts <- c(
       paste0("total n = ", n_total),
       paste0(round((1 - alpha) * 100), "% analytical CI"),
-      if (any_coll) "\u26a0 distance x ontogeny collinearity (|r| \u2265 threshold)" else NULL
+      if (any_coll) "[!] distance x ontogeny collinearity (|r| \u2265 threshold)" else NULL
     )
     
     if (use_ggpattern) {
@@ -1378,7 +1225,7 @@ plot_slopes_by_species <- function(disentangling_results,
 
 
 # ==============================================================================
-# 8. PER-SPECIES x SITE SPATIAL GLS
+# 7. PER-SPECIES x SITE SPATIAL GLS
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -1448,11 +1295,11 @@ plot_slopes_by_species <- function(disentangling_results,
   ))
   
   if (!r2_decomp_reliable) {
-    cat(sprintf("           \u26a0\ufe0f  Approximate R\u00b2 decomposition (cor. structure = %s \u2260 none)\n", cor_struct_name))
+    cat(sprintf("           [!]  Approximate R\u00b2 decomposition (cor. structure = %s \u2260 none)\n", cor_struct_name))
     if (!is.na(r2_gls_pseudo))
       cat(sprintf("           R\u00b2_pseudo_GLS = %.3f (normalised residuals, for verification)\n", r2_gls_pseudo))
     if (!is.na(r2_gls_pseudo) && !is.na(r2_full) && abs(r2_full - r2_gls_pseudo) > 0.10)
-      cat(sprintf("           \u26a0\ufe0f  R\u00b2_LM vs R\u00b2_GLS gap > 0.10 (\u0394=%.3f) \u2014 interpret with caution\n",
+      cat(sprintf("           [!]  R\u00b2_LM vs R\u00b2_GLS gap > 0.10 (\u0394=%.3f) \u2014 interpret with caution\n",
                   abs(r2_full - r2_gls_pseudo)))
   }
   
@@ -1498,7 +1345,7 @@ run_gls_spatial <- function(df,
     stop("Missing columns in df: ", paste(missing_global, collapse = ", "),
          "\n\u2192 Re-run add_xy_coordinates(), add_distance_to_centers() and add_ont().")
   
-  cat("\u2705 All required columns present:", paste(required_cols, collapse = ", "), "\n")
+  cat("[OK] All required columns present:", paste(required_cols, collapse = ", "), "\n")
   
   results <- list()
   
@@ -1509,7 +1356,7 @@ run_gls_spatial <- function(df,
     cat(paste(rep("=", 60), collapse = ""), "\n")
     
     df_st <- df |> dplyr::filter(.data[["site"]] == st, !is.na(.data[["distance_rd"]]))
-    if (nrow(df_st) == 0) { cat("  \u26a0\ufe0f  No observations for", st, "\u2014 site skipped\n"); next }
+    if (nrow(df_st) == 0) { cat("  [!]  No observations for", st, "\u2014 site skipped\n"); next }
     
     for (sp in unique(df_st$species)) {
       
@@ -1541,7 +1388,7 @@ run_gls_spatial <- function(df,
         r_dist_ont <- if (!is.null(cor_test)) as.numeric(cor_test$estimate) else NA_real_
         
         if (!is.na(r_dist_ont) && abs(r_dist_ont) >= collinearity_thr)
-          cat(sprintf("      \u26a0\ufe0f  Collinearity distance x %s: r = %.2f\n", ont_col, r_dist_ont))
+          cat(sprintf("      [!]  Collinearity distance x %s: r = %.2f\n", ont_col, r_dist_ont))
         
         form_null <- as.formula(paste0(resp, " ~ 1"))
         form_ont  <- as.formula(paste0(resp, " ~ ", ont_col))
@@ -1599,7 +1446,7 @@ run_gls_spatial <- function(df,
                     control = nlme::glsControl(optimMethod = "BFGS", maxIter = 200)),
           error = function(e) NULL
         )
-        if (is.null(mod_reml)) { cat("      \u26a0\ufe0f  REML failed \u2014 skipped\n"); next }
+        if (is.null(mod_reml)) { cat("      [!]  REML failed \u2014 skipped\n"); next }
         
         coef_sum <- summary(mod_reml)$tTable
         if (!"distance_rd" %in% rownames(coef_sum)) { cat("      beta_distance absent \u2014 skipped\n"); next }
@@ -1687,7 +1534,7 @@ run_gls_spatial <- function(df,
 summary_gls_spatial <- function(gls_results, alpha = 0.05) {
   
   if (is.null(gls_results) || length(gls_results) == 0) {
-    cat("\u26a0\ufe0f  gls_results is empty.\n")
+    cat("[!]  gls_results is empty.\n")
     return(data.frame())
   }
   
@@ -1697,7 +1544,7 @@ summary_gls_spatial <- function(gls_results, alpha = 0.05) {
   })]
   
   if (length(valid_keys) == 0) {
-    cat("\u26a0\ufe0f  No valid entries in gls_results.\n")
+    cat("[!]  No valid entries in gls_results.\n")
     return(data.frame())
   }
   
@@ -1714,7 +1561,7 @@ summary_gls_spatial <- function(gls_results, alpha = 0.05) {
     
     warning_r2 <- if (!r2_reliable && !is.na(r2_pseudo) && !is.na(r2_full_val) &&
                       abs(r2_full_val - r2_pseudo) > 0.10)
-      paste0("\u26a0 \u0394=", round(abs(r2_full_val - r2_pseudo), 3))
+      paste0("[!] \u0394=", round(abs(r2_full_val - r2_pseudo), 3))
     else if (!r2_reliable) "approx." else "reliable"
     
     data.frame(
@@ -1763,7 +1610,7 @@ summary_gls_spatial <- function(gls_results, alpha = 0.05) {
   
   n_approx <- sum(!out$r2_decomp_reliable, na.rm = TRUE)
   if (n_approx > 0) {
-    cat(sprintf("\n\u26a0\ufe0f  %d cases with an approximate R\u00b2 decomposition (cor_structure \u2260 none).\n", n_approx))
+    cat(sprintf("\n[!]  %d cases with an approximate R\u00b2 decomposition (cor_structure \u2260 none).\n", n_approx))
     cat("   Columns 'r2_gls_pseudo' and 'warning_r2' are available for verification.\n")
     cat("   Interpret r2_dist_unique / r2_shared with caution for these cases.\n\n")
   }

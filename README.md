@@ -1,167 +1,216 @@
 # Spatial, Inter- and Intraspecific Variation in Biomechanical Traits of Amazonian Palms
-Code R to analyse the data of the main QII from the thesis 'Inter and intra-specific diversity of biomechanicals properties of Amazonian’s palm fibers in woodlandscape of french Guiana' from the ERC Project Dopamics
 
-## Tables des matières
-- [Data](#Data)
-- [Architecture](#Architecture)
-- [Pipeline](#Pipeline)
-- [Utilisation](#utilisation)
-- [Contribuer](#contribuer)
+R code to analyse the main QII dataset from the PhD thesis *Inter- and
+intraspecific diversity of the biomechanical properties of Amazonian palm
+fibres in the forest landscapes of French Guiana* (ERC project **DOPAMICS**).
+
+## Table of contents
+- [Data](#data)
+- [Repository structure](#repository-structure)
+- [Dependencies](#dependencies)
+- [Analysis pipeline](#analysis-pipeline)
+- [Usage](#usage)
+- [Contributing](#contributing)
 - [Licence](#licence)
 
 ## Data
-Biomechanical data are available here : [Dépôt](https://zenodo.org/records/17280175?preview=1&token=eyJhbGciOiJIUzUxMiIsImlhdCI6MTc2NTM3MzU5MiwiZXhwIjoxNzc3NTkzNTk5fQ.eyJpZCI6ImJmYjkwMWM2LWQ1OWYtNGEyOS05YTE2LTBkZDNjNDE0ZjdmMSIsImRhdGEiOnt9LCJyYW5kb20iOiJiNmM0NWNiMDQyZjMwMzVjYWM4YjQ2YTMwMzgxNDg0ZiJ9.CRLFpYJ04kpIARoeEHFltzgJdFzAXTPb1vYx83tJN8Ps3mveuPO9Sr93qLZIpAVMolRVtExkuzZRVdvPTUwR4A)
 
-## Architecture
+Biomechanical data are archived on Zenodo:
+[record 17280175](https://zenodo.org/records/17280175).
+
+Two Excel workbooks are required. **Download them from Zenodo and place them in
+`Data/` with these exact file names** (the paths are hard-coded in the scripts):
+
+| File | Used by | Content |
+|------|---------|---------|
+| `2026-02-10 Biomechanics data.xlsx` | all three main scripts | sheet 1 = morphology, sheet 2 = biomechanics |
+| `2026-04-09 RD centers_enclosures.xlsx` | `main_spatial.R` only | ring-ditch centre coordinates + enclosure polygons |
+
+The `Data/*_lmer_diagnostics/` sub-folders are **created automatically** on the
+first run; they store the fitted models (`.rds`) and the per-model diagnostics.
+
+## Repository structure
+
 ```
 Analysis_main_QII/
 │
-├── R.Rproj     ← racine du projet
+├── R.Rproj                              # RStudio project (here() root)
+├── README.md
 │
-├── Data/                            # Input biomechanical data (Excel file from Zenodo)
-│ ├── interspe_lmer_diagnostics/     # Diagnostics LMM models
-│ ├── intraspe_lmer_diagnostics/ 
-│ └── spatial_lmer_diagnostics/ 
+├── Data/                                # Input workbooks (from Zenodo) + saved diagnostics
+│   ├── 2026-02-10 Biomechanics data.xlsx
+│   ├── 2026-04-09 RD centers_enclosures.xlsx
+│   ├── interspe_lmer_diagnostics/       # interspecific models (.rds) + DHARMa diagnostics
+│   ├── intraspe_lmer_diagnostics/       # per-species × trait diagnostics + clean-data .rds
+│   └── spatial_lmer_diagnostics/
 │
 ├── R/
-│ ├── Analysis_main_QII/             # Main analysis scripts
-│   ├── intraspecific/               # 1-prep_data, 2-diagnostic, 3-models_analysis, 4-figures
-│   ├── interspecific/               # Interspecific models, post-hoc, figures
-│   └── spatial/                     # Spatial models and diagnostics
+│   ├── main_interspecific.R             # entry point — interspecific analysis
+│   ├── main_intraspecific.R             # entry point — intraspecific analysis
+│   ├── main_spatial.R                   # entry point — spatial analysis
+│   ├── Supplement_figures.R             # supplementary figure: Moran's I by SWM type
+│   ├── Carto-MC87.R                     # standalone map of the MC87 ring-ditch site
+│   │
+│   ├── interspecific/
+│   │   ├── prep_data_interspecific.R
+│   │   ├── diagnostic_interspecific.R
+│   │   ├── interspecific_models_analysis.R
+│   │   └── interspecific_figures.R
+│   │
+│   ├── intraspecific/
+│   │   ├── prep_data_intraspecific.R
+│   │   ├── diagnostic_intraspecific.R
+│   │   ├── intraspecific_models_analysis.R
+│   │   ├── intraspecific_figures.R
+│   │   └── export_recap_intraspecific.R
+│   │
+│   └── spatial/
+│       ├── prep_data_spatial.R
+│       ├── spatial_model.R              # SWM builders, Moran, Getis-Ord, LMM, GLS
+│       └── spatial_figures.R            # maps, tables and result figures
 │
-├── Out/
-│ ├── intraspe_lmer/
-│ │ ├── diagnostics/                 # Text diagnostics of selected models (KS test, dispersion, outliers)
-│ │ └── model_tests/                 # Selected models, post-hoc tables, summary CSV & PNG
-│ │ ├── BOXPLOTS_SITE/               # Boxplots of site effect models
-│ │ ├── PLOTS_ONT/                   # Ontogeny-only model visualisations
-│ │ ├── PLOTS_BOTH/                  # Ontogeny + site additive model
-│ │ └── PLOTS_FULL/                  # Ontogeny × site interaction model
-│ │
-│ └── interspe_lmer/
-│ ├── tables/                        # Post-hoc Tukey tables (PNG, CSV)
-│ └── figures/                       # Plots for each biomechanical variable
-│
-└── Examples/                        # Example outputs for documentation
+└── Out/
+    ├── interspe_lmer/                   # figures, tables (CSV/PNG) and Word tables (flat)
+    │
+    ├── intraspe_lmer/
+    │   └── model_tests/                 # selected models, R²/contrast tables, summaries
+    │       ├── BOXPLOTS_SITE/           # per-site boxplots (best model = "site")
+    │       ├── PLOTS_ONT/               # ontogeny model (single slope)
+    │       └── PLOTS_FULL/              # full model (site + ontogeny, additive)
+    │
+    └── spatial_lmer/
+        ├── getis_ord/ , getis_ord_gi_only/ , getis_ord_gistar_only/
+        ├── moran_tables_png/ , mem_selection/ , swm_connectivity/
+        ├── residual_maps/ , slopes_by_species/ , gls_spatial/
+        ├── bubble_maps/ , r2_decomposition/ , supplement_figures/
+```
+
+> Note: candidate intraspecific models are **null / site / ontogeny / full**,
+> where `full = site + ontogeny` is **additive** (`~ site + ont + (1|base_id)`).
+> There is no `site × ontogeny` interaction model.
+
+## Dependencies
+
+R ≥ 4.2 is recommended. Install the required packages once:
+
+```r
+install.packages(c(
+  # core / data
+  "here", "tidyverse", "readxl", "janitor",
+  # mixed models & inference
+  "lme4", "lmerTest", "DHARMa", "influence.ME", "glmmTMB", "nlme",
+  "car", "MuMIn", "performance", "emmeans", "multcomp", "multcompView",
+  "MASS", "ggeffects",
+  # spatial
+  "sf", "terra", "elevatr", "spdep", "gstat", "sp", "automap", "igraph",
+  # figures & tables
+  "ggplot2", "cowplot", "patchwork", "scales", "ggrepel", "ggridges",
+  "ggbeeswarm", "ggpattern", "ggnewscale", "sjPlot", "gt", "flextable",
+  "officer", "gridExtra", "lattice", "ggpubr", "rstatix",
+  # PNG export of HTML tables (spatial)
+  "webshot2", "htmltools"
+))
 ```
 
 ## Analysis pipeline
 
-All analyses follow the same general workflow:
+The three analyses share the same backbone (diagnostics → fitting → selection →
+figures); the spatial analysis adds a dedicated spatial-structure stage.
 
-### 1. Model diagnostics
-- **Normality of residuals**  
-  *(required for valid t-tests and confidence intervals)*
-- **Homoscedasticity**  
-  *(to avoid type I and II errors, biased p-values, etc.)*
-- **Graphical diagnostics**:
-  - Residuals vs fitted
-  - Scale–location plots
-  - DHARMa QQ-uniform plots
+### 1. Model diagnostics (DHARMa)
+- Simulation-based residual checks: **dispersion**, **uniformity** and
+  **outliers** (`DHARMa`).
+- Graphical diagnostics: residuals vs fitted, scale–location, DHARMa
+  QQ-uniform.
+- Intraspecific analysis additionally performs a **data-driven transformation
+  choice** (raw vs log) per trait, based on the DHARMa tests and AICc.
 
 ### 2. Model fitting
-- Linear mixed-effects models (LMMs)
-- Interspecific, intraspecific and spatial structures
-- Multiple response transformations tested when necessary
+- Linear mixed-effects models (LMMs) with an individual-level random intercept.
+- **Interspecific**: `trait ~ species + (1|individual)`.
+- **Intraspecific**: `trait ~ site (+ ontogeny) + (1|individual)`.
+- **Spatial**: distance-to-centre LMMs and per-species × site spatial GLS.
 
 ### 3. Model selection & inference
-- Model comparison
-- Post-hoc tests
-- Effect size estimation
+- Likelihood-ratio tests and AICc model comparison; Akaike weights.
+- Effect sizes: marginal / conditional R² (Nakagawa) and ICC.
+- Post-hoc: Tukey contrasts / compact-letter displays.
 
-### 4. Visualisation
-- Boxplots
-- Model-based predictions
-- Diagnostic and summary figures
+### 4. Spatial structure (spatial analysis only)
+- Candidate spatial weighting matrices (SWM) and SWM/MEM selection (Bauman 2018).
+- Global spatial autocorrelation (**Moran's I**).
+- Local clustering (**Getis-Ord Gi / Gi★**), classified with two-sided
+  normal-reference |Z| thresholds; significance from 999 conditional
+  permutations.
+- Moran test on model residuals to validate each spatial model.
 
----
+### 5. Visualisation
+- Boxplots, ridgelines, model-based predictions, PCA / LDA, hotspot maps,
+  connectivity graphs, and publication-ready summary tables.
 
-## Utilisation
+## Usage
 
-A local installation is highly recommended.
+A local installation is recommended.
 
 ### Clone the repository
-
 ```bash
 git clone https://github.com/paulcathelineau/Analysis_main_QII.git
 cd Analysis_main_QII
 ```
 
-### Open the project
-Open `R.Rproj` in **RStudio**.
+### Set up
+1. Open `R.Rproj` in **RStudio** (this sets the `here()` project root).
+2. Install the [dependencies](#dependencies).
+3. Place the two Zenodo workbooks in `Data/` (see [Data](#data)).
 
-### Run :
-- R/main_interspecific.R
-- R/main_intraspecfic.R
-- R/main_spatial.R
+### Run
+Each main script is self-contained and sources its own libraries:
 
-### Run analyses
-Scripts are organised by analysis type in the `R/` directory.  
-Each subfolder follows a logical execution order:
-1. data preparation
-2. diagnostics
-3. model fitting
-4. figures
+- `R/main_interspecific.R`
+- `R/main_intraspecific.R`
+- `R/main_spatial.R`
 
----
+Optional standalone scripts:
+
+- `R/Supplement_figures.R` — supplementary Moran's I / SWM figure; run **after**
+  `main_spatial.R`, which produces its input (`Out/spatial_lmer/table_moran_significatif.csv`).
+- `R/Carto-MC87.R` — MC87 site map; fully standalone (reads the workbooks
+  directly), writes PNGs to the working directory.
+
+Within each `R/<analysis>/` sub-folder, files follow the logical order:
+data preparation → diagnostics → model fitting → figures.
 
 ## Contributing
 
-This repository is primarily intended for reproducibility of the PhD and ERC project analyses.
-External contributions are welcome for methodological discussions, bug fixes, or improvements.
+This repository is primarily intended for reproducibility of the PhD and ERC
+project analyses. External contributions are welcome for methodological
+discussion, bug fixes or improvements.
 
-### A. Fork the repository (recommended)
-1. Click Fork on the GitHub page of this repository.
-3. Clone your fork locally:
+1. **Fork** the repository and clone your fork:
+   ```bash
+   git clone https://github.com/<your-username>/Analysis_main_QII.git
+   cd Analysis_main_QII
+   ```
+2. **Create a working branch**:
+   ```bash
+   git checkout -b my-feature
+   ```
+3. **Make changes locally**: edit or add R scripts in `R/`, keep the existing
+   folder structure, keep scripts reproducible and documented, and avoid
+   committing large generated outputs (`Data/*_diagnostics/`, `Out/`).
+4. **Commit and push**:
+   ```bash
+   git add .
+   git commit -m "Clear and concise description of changes"
+   git push origin my-feature
+   ```
+5. **Open a Pull Request** to `main`, describing what changed, why, and which
+   analyses are affected.
 
-```bash
-git clone https://github.com/<your-username>/Analysis_main_QII.git
-cd Analysis_main_QII
-```
-
-### B. Create a working branch
-```bash
-git checkout -b my-feature
-```
-
-### C. Make changes locally
-1. Edit or add R scripts in the R/ directory
-2. Respect the existing folder structure
-3. Keep scripts reproducible and well documented
-4. Avoid committing large generated outputs unless explicitly required
-(use the Examples/ folder if needed)
-
-### Commit your changes:
-```bash
-git add .
-git commit -m "Clear and concise description of changes"
-```
-
-### D. Push and open a Pull Request
-```bash
-git push origin my-feature
-```
-
-### On GitHub:
-Open a Pull Request to the main branch
-Describe clearly:
-what was changed
-why it was changed
-which analyses are affected
-
-### E. Review and integration
-
-Pull requests are reviewed for:
-1. scientific consistency
-2. reproducibility
-3. code clarity
-4. coherence with the analysis pipeline
-5. Accepted contributions are merged into main.
-
----
+Pull requests are reviewed for scientific consistency, reproducibility, code
+clarity and coherence with the analysis pipeline.
 
 ## Licence
 
-To be defined.  
-Unless stated otherwise, the code is intended for academic and non-commercial use.
-
+To be defined. Unless stated otherwise, the code is intended for academic and
+non-commercial use.

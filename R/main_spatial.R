@@ -1,27 +1,54 @@
+# ============================================================================
+# SPATIAL BIOMECHANICAL ANALYSIS — main script
 # ----------------------------------------------------------------------------
-# Author: Paul Cathelineau
-# Date: 09-12-2025
-# Objectives: BIOMECHANICAL SPATIAL ANALYSIS
-# AIM: - Test whether biomechanical trait variation among palm species 
-#     (tensile strength, strain, modulus, density) is spatially structured 
-#     within ring ditch enclosure sites, and disentangle spatial autocorrelation 
-#     from confounding species and ontogenetic effects.
-#     Approach: build and compare candidate spatial weight matrices, test global 
-#     spatial autocorrelation (Moran's I) and local clustering (Getis-Ord Gi / Gi★), 
-#     then fit spatial LMMs and spatial GLS models to quantify distance-to-center 
-#     effects while controlling for species and ontogeny, validating each model via 
-#     a Moran test on its residuals.
-#   PART 1 — Data + coordinates + weight matrices
-#   PART 2 — Valid combinations + SWM construction (dispatcher)
-#   PART 3 — Moran's I (all matrices, global) + SWM/MEM selection
-#   PART 4 — Getis-Ord (Gi + Gi★)
-#   PART 5 — LMM + Moran on residuals + residual maps + species vs distance disentangling
-#   PART 6 — Spatial GLS by species × site
+# Author  : Paul Cathelineau
+# Date    : 09-12-2025
+# ----------------------------------------------------------------------------
+# AIM
+#   Test whether the variation of palm biomechanical traits (tensile strength,
+#   strain, modulus, density) is spatially structured within ring-ditch
+#   enclosure sites, and disentangle spatial autocorrelation from confounding
+#   species and ontogenetic effects.
+#   Approach: build and compare candidate spatial weight matrices (SWM), test
+#   global spatial autocorrelation (Moran's I) and local clustering (Getis-Ord
+#   Gi / Gi*), then fit spatial LMMs and spatial GLS models to quantify the
+#   distance-to-centre effect while controlling for species and ontogeny,
+#   validating each model with a Moran test on its residuals.
 #
-# ----------------------------------------------------------------------------
+# TRAITS ANALYSED
+#   ultimate tensile strength (UTS), maximum strain, Young's modulus (Ey),
+#   density, specific modulus.
+#
+# REQUIRED SOURCE FILES  (sourced below, in R/spatial/)
+#   prep_data_spatial.R   import, clean, ontogeny proxy, UTM, distances
+#   spatial_model.R       SWM builders, Moran, Getis-Ord, LMM, GLS
+#   spatial_figures.R     maps, connectivity, tables and result figures
+#
+# REQUIRED INPUT DATA
+#   Data/2026-02-10 Biomechanics data.xlsx        (morpho + biomech sheets)
+#   Data/2026-04-09 RD centers_enclosures.xlsx    (ring-ditch enclosure lines)
+#
+# REQUIRED PACKAGES
+#   here, tidyverse, readxl, janitor, sf, terra, elevatr, ggplot2, spdep,
+#   gstat, sp, automap, MASS, sjPlot, patchwork, stringr, igraph, scales,
+#   ggpattern, ggnewscale
+#
+# OUTPUTS
+#   Out/spatial_lmer/                  maps, tables (CSV/PNG), connectivity,
+#                                      LMM/GLS figures
+#   Data/spatial_lmer_diagnostics/
+#
+# WORKFLOW
+#   PART 1  Data + coordinates + candidate weight matrices
+#   PART 2  Valid combinations + SWM construction (dispatcher)
+#   PART 3  Moran's I (global) + SWM/MEM selection
+#   PART 4  Getis-Ord (Gi + Gi*)
+#   PART 5  LMM + Moran on residuals + residual maps + species-vs-distance
+#   PART 6  Spatial GLS by species x site
+# ============================================================================
 
 # ============================================================================
-# 1. LIBRARIES + DATA
+# PART 1 — DATA + COORDINATES + WEIGHT MATRICES
 # ============================================================================
 
 library(here)
@@ -32,8 +59,6 @@ library(sf)
 library(terra)
 library(elevatr)
 library(ggplot2)
-library(plotly)
-library(akima)
 library(MASS)
 library(gstat)
 library(sp)
@@ -42,13 +67,11 @@ library(spdep)
 library(sjPlot)
 library(patchwork)
 library(stringr)
-library(ggraph)
 library(igraph)
 library(scales)
 library(ggpattern)
 
 source(here("R", "spatial", "prep_data_spatial.R"))
-source(here("R", "spatial", "data_visualisation_spatial.R"))
 source(here("R", "spatial", "spatial_model.R"))
 source(here("R", "spatial", "spatial_figures.R"))
 
@@ -62,7 +85,6 @@ xls_rd   <- here("Data", "2026-04-09 RD centers_enclosures.xlsx")
 paths <- list(
   diag_out             = here("Data", "spatial_lmer_diagnostics"),
   export               = here("Out", "spatial_lmer"),
-  raw_maps             = here("Out", "spatial_lmer", "raw_maps"),
   gi_only              = here("Out", "spatial_lmer", "getis_ord_gi_only"),
   gistar_only          = here("Out", "spatial_lmer", "getis_ord_gistar_only"),
   getis                = here("Out", "spatial_lmer", "getis_ord"),
@@ -140,7 +162,7 @@ topo_by_site <- build_all_topo_layers(
   lwd_major      = 0.40,
   crs_out        = 32622
 )
-cat("✅ Topo + RD layers ready.\n")
+cat("[OK] Topo + RD layers ready.\n")
 
 df <- add_xy_coordinates(df)
 df <- add_distance_to_centers(df = df, centers_m = mc)
@@ -213,15 +235,15 @@ exclude_paramaca <- TRUE
 
 if (exclude_oleracea) {
   df <- df |> dplyr::filter(species != "oleracea")
-  cat("ℹ️  E. oleracea excluded. Rows:", nrow(df), "\n")
+  cat("[i]  E. oleracea excluded. Rows:", nrow(df), "\n")
 }
 if (exclude_sp.X) {
   df <- df |> dplyr::filter(species != "sp.X")
-  cat("ℹ️  sp.X excluded. Rows:", nrow(df), "\n")
+  cat("[i]  sp.X excluded. Rows:", nrow(df), "\n")
 }
 if (exclude_paramaca) {
   df <- df |> dplyr::filter(!(species == "paramaca" & site == "GALB"))
-  cat("ℹ️  paramaca GALB excluded (lowland only). Rows:", nrow(df), "\n")
+  cat("[i]  paramaca GALB excluded (lowland only). Rows:", nrow(df), "\n")
 }
 
 # ============================================================================
@@ -368,7 +390,7 @@ MATRIX_NAME <- "min_conn1"
 SWM         <- swm_candidates[[MATRIX_NAME]]   # main matrix (Moran, Gi)
 SWM_STAR    <- swm_candidates[[MATRIX_NAME]]   # base for Gi★ (include.self applied internally)
 
-cat("\n\u2139\ufe0f  Active matrix:", MATRIX_NAME, "\n\n")
+cat("\n[i]  Active matrix:", MATRIX_NAME, "\n\n")
 
 results_moran_species_site <- list(
   coords = coords_by_species_site[valid_keys],
@@ -376,7 +398,7 @@ results_moran_species_site <- list(
   W      = swm_candidates_valid
 )
 
-cat("\u2705 Matrices ready. Active matrix:", MATRIX_NAME, "\n")
+cat("[OK] Matrices ready. Active matrix:", MATRIX_NAME, "\n")
 
 # ============================================================================
 # PART 3 — MORAN'S I (GLOBAL)
@@ -425,7 +447,7 @@ for (key in valid_keys) {
 }
 
 close(pb)
-cat("\n\u2705 Moran's I done.\n")
+cat("\n[OK] Moran's I done.\n")
 
 moran_df <- bind_rows(results_moran)
 
@@ -454,7 +476,7 @@ write.csv(
   row.names = FALSE
 )
 
-cat("\u2705 Moran tables exported.\n")
+cat("[OK] Moran tables exported.\n")
 
 export_moran_tables_png(
   moran_df   = moran_df,
@@ -465,7 +487,7 @@ export_moran_tables_png(
   digits     = 3
 )
 
-cat("\u2705 Moran PNG tables exported to", paths$moran_png, "\n")
+cat("[OK] Moran PNG tables exported to", paths$moran_png, "\n")
 
 # ----------------------------------------------------------------------------
 # SWM/MEM selection (Bauman 2018) — uses ALL candidate matrices
@@ -571,7 +593,7 @@ getis_df <- run_getis_ord(
   zero.policy       = TRUE
 )
 
-cat("\u2705 Getis-Ord computed:", nrow(getis_df), "rows\n")
+cat("[OK] Getis-Ord computed:", nrow(getis_df), "rows\n")
 write.csv(getis_df,
           here(paths$getis, paste0("getis_ord_local_", MATRIX_NAME, ".csv")),
           row.names = FALSE)
@@ -586,7 +608,7 @@ plot_all_getis_maps_gi_only(
   topo_by_site  = topo_by_site,
   wetland_zones = wetland_zones
 )
-cat("\u2705 Z(Gi) maps exported to", paths$gi_only, "\n")
+cat("[OK] Z(Gi) maps exported to", paths$gi_only, "\n")
 
 plot_all_getis_maps_gistar_only(
   getis_df      = getis_df,
@@ -598,7 +620,7 @@ plot_all_getis_maps_gistar_only(
   topo_by_site  = topo_by_site,
   wetland_zones = wetland_zones
 )
-cat("\u2705 Z(Gi\u2605) maps exported to", paths$gistar_only, "\n")
+cat("[OK] Z(Gi\u2605) maps exported to", paths$gistar_only, "\n")
 
 # ----------------------------------------------------------------------------
 # CLEAN CSV EXPORT — Getis-Ord (active matrix, Gi★ + Gi for comparison)
@@ -654,7 +676,7 @@ write.csv(
   row.names = FALSE
 )
 
-cat("✅ Clean Getis-Ord CSVs exported to", paths$getis, "\n")
+cat("[OK] Clean Getis-Ord CSVs exported to", paths$getis, "\n")
 
 
 # ============================================================================
@@ -733,7 +755,7 @@ for (st in site_list) {
                     st, resp,
                     as.numeric(moran_resid$estimate["Moran I statistic"]),
                     moran_resid$p.value,
-                    ifelse(moran_resid$p.value < 0.05, "⚠️ Residual SAC", "✅ OK")))
+                    ifelse(moran_resid$p.value < 0.05, "[!] residual SAC", "[OK] no residual SAC")))
       }
     }
   }
@@ -744,9 +766,9 @@ if (length(residual_moran) > 0) {
   write.csv(residual_moran_df,
             here(paths$export, "moran_residuals_lmm.csv"),
             row.names = FALSE)
-  cat("\n✅ Moran on residuals saved\n")
+  cat("\n[OK] Moran on residuals saved\n")
 } else {
-  cat("⚠️ No Moran test on residuals performed\n")
+  cat("[!] No Moran test on residuals performed\n")
 }
 
 # ----------------------------------------------------------------------------
@@ -768,7 +790,7 @@ plot_residual_maps(
   export_dir         = paths$residual_maps,
   dpi                = 600
 )
-cat("✅ Residual maps exported to", paths$residual_maps, "\n")
+cat("[OK] Residual maps exported to", paths$residual_maps, "\n")
 
 # ----------------------------------------------------------------------------
 # PART 5D — SPECIES vs DISTANCE DISENTANGLING
@@ -791,12 +813,12 @@ write.csv(disentangling_summary,
           here(paths$export, "species_distance_disentangling_summary.csv"),
           row.names = FALSE)
 
-cat("\n✅ Species vs distance disentangling summary:\n")
+cat("\n[OK] Species vs distance disentangling summary:\n")
 print(disentangling_summary)
 
 plot_slopes_by_species(disentangling_results, export_dir = paths$slopes_by_species)
 
-cat("\n✅ Slope plots by species exported to", paths$slopes_by_species, "\n")
+cat("\n[OK] Slope plots by species exported to", paths$slopes_by_species, "\n")
 
 # ============================================================================
 # PART 6 — SPATIAL GLS BY SPECIES × SITE
@@ -817,7 +839,7 @@ gls_results <- run_gls_spatial(
   collinearity_thr  = 0.4
 )
 
-cat("\n✅ Spatial GLS done:", length(gls_results), "combinations analysed\n")
+cat("\n[OK] Spatial GLS done:", length(gls_results), "combinations analysed\n")
 
 gls_summary <- summary_gls_spatial(gls_results, alpha = 0.05)
 
@@ -843,7 +865,7 @@ plot_gls_spatial(
   alpha       = 0.05
 )
 
-cat("✅ GLS plots exported to", paths$gls_spatial, "\n")
+cat("[OK] GLS plots exported to", paths$gls_spatial, "\n")
 
 # ----------------------------------------------------------------------------
 # Bubble maps ontogeny × trait (size ∝ ont), one per species
@@ -884,4 +906,4 @@ plot_r2_decomposition(
   dpi                    = 300
 )
 
-cat("\n\u2705 Full pipeline complete.\n")
+cat("\n[OK] Full pipeline complete.\n")

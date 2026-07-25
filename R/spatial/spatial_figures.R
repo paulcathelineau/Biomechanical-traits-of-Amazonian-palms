@@ -1,6 +1,21 @@
-# spatial_figures.R ---------------------------------------------------------------
-#
-# -----------------------------------------------------------------------------
+# ============================================================================
+# spatial_figures.R
+# ----------------------------------------------------------------------------
+# ROLE   : All maps, tables and result figures for the spatial analysis.
+#          Library sourced by main_spatial.R (PARTS 1, 3-6).
+# PROVIDES (main entry points)
+#   build_topo_layers() / build_all_topo_layers()   DEM contours + RD lines
+#   build_wetland_zones()                            E. oleracea wetland polygons
+#   table_moran_by_category() / export_moran_tables_png()   Moran tables
+#   plot_getis_map_gi_only() / plot_getis_map_gistar_only() + *_all_* wrappers
+#   plot_residual_maps()                             LMM residual maps
+#   plot_gls_spatial()                               GLS scatter + coefficient maps
+#   plot_swm_connectivity() / plot_all_swm_connectivity()   SWM graphs
+#   plot_ont_mechanical_maps()                       ontogeny bubble maps
+#   plot_r2_decomposition()                          distance-vs-ontogeny R2
+#   plot_mem_selection_summary()                     SWM/MEM selection panels
+# REQUIRES : dplyr, ggplot2, sjPlot, spdep, ggpattern, ggnewscale, sf, cowplot.
+# ============================================================================
 
 library(dplyr)
 library(ggplot2)
@@ -10,7 +25,7 @@ library(ggpattern)
 library(ggnewscale)
 
 # ============================================================================
-# CONSTANTE GLOBALE — labels des variables réponses
+# GLOBAL CONSTANT — response-variable labels
 # ============================================================================
 
 RESPONSE_LABELS <- c(
@@ -28,8 +43,8 @@ RESPONSE_LABELS_LONG <- c(
   "density"                   = "Density (ρ, kg·m⁻³)",
   "specific_modulus"          = "Specific modulus (E', MPa·m³·kg⁻¹)")
 
-# Version ASCII-safe (sans caractères Unicode : ε, ρ, ', ×) — utilisée pour
-# les exports CSV, où certains outils (Excel notamment) gèrent mal l'UTF-8.
+# ASCII-safe version (no Unicode: ε, ρ, ', ×) — used for CSV exports, where
+# some tools (Excel in particular) handle UTF-8 poorly.
 RESPONSE_LABELS_ASCII <- c(
   "ultimate_tensile_strength" = "UTS",
   "maximum_strain"            = "emax",
@@ -39,10 +54,10 @@ RESPONSE_LABELS_ASCII <- c(
 )
 
 # ============================================================================
-# HELPERS INTERNES
+# INTERNAL HELPERS
 # ============================================================================
 # ============================================================================
-# .add_wetland_layer — glyphe légende via override.aes propre
+# .add_wetland_layer — clean legend glyph via override.aes
 # ============================================================================
 .add_wetland_layer <- function(zone_sf, use_sf = FALSE, order = 5) {
   
@@ -50,7 +65,7 @@ RESPONSE_LABELS_ASCII <- c(
   pattern_density <- 0.1
   pattern_spacing <- 0.01
   
-  # Couche réelle avec pattern — jamais dans la légende
+  # Actual pattern layer — never in the legend
   if (use_sf) {
     geom_layer <- ggpattern::geom_sf_pattern(
       data            = zone_sf,
@@ -97,17 +112,17 @@ RESPONSE_LABELS_ASCII <- c(
     mapping = ggplot2::aes(
       x        = X_m,
       y        = Y_m,
-      fill     = .wl        # ← fill pour geom_point shape=22
+      fill     = .wl        # fill for geom_point shape=22
     ),
     shape       = 22,
-    size        = 0,        # invisible sur la carte
+    size        = 0,        # invisible on the map
     colour      = NA,
     na.rm       = TRUE,
     inherit.aes = FALSE,
     show.legend = TRUE
   )
   
-  # scale sur fill (plus linetype)
+  # scale on fill (no linetype)
   fill_scale <- ggplot2::scale_fill_manual(
     name   = NULL,
     values = c("Wetland" = scales::alpha(wetland_color, 0.20)),
@@ -124,14 +139,14 @@ RESPONSE_LABELS_ASCII <- c(
     )
   )
   
-  # ← retourner fill_scale (cohérent avec les appelants qui font wl$fill_scale)
+  # return fill_scale (consistent with callers using wl$fill_scale)
   list(geom = geom_layer, dummy = dummy_layer, fill_scale = fill_scale)
 } 
 
 # ----------------------------------------------------------------------------
 # .add_rd_enclosure_layers
-# FIX : utilise geom_path (mode coord_fixed) pour cohérence avec les cartes
-#       brutes, et un scale_colour_manual avec la bonne clé nommée.
+# Uses geom_path (coord_fixed mode) for consistency with the raw maps, and a
+# scale_colour_manual with the correct named key.
 # ----------------------------------------------------------------------------
 .add_rd_enclosure_layers <- function(rd_line_sf, crs_out = 32622, order = 2,
                                      use_sf = FALSE) {
@@ -142,7 +157,7 @@ RESPONSE_LABELS_ASCII <- c(
   rd_utm <- sf::st_transform(rd_line_sf, crs = crs_out)
   
   if (use_sf) {
-    # Pour les cartes coord_sf (Getis-Ord, etc.)
+    # For coord_sf maps (Getis-Ord, etc.)
     geom_layer <- ggplot2::geom_sf(
       data    = rd_utm,
       mapping = ggplot2::aes(colour   = "Ring ditch enclosure",
@@ -153,7 +168,7 @@ RESPONSE_LABELS_ASCII <- c(
       show.legend = TRUE
     )
   } else {
-    # Pour les cartes coord_fixed (raw maps)
+    # For coord_fixed maps (raw maps)
     rd_coords <- sf::st_coordinates(rd_utm)
     rd_df     <- data.frame(
       X_m = rd_coords[, "X"],
@@ -172,7 +187,7 @@ RESPONSE_LABELS_ASCII <- c(
     )
   }
   
-  # FIX : la clé du vecteur values DOIT correspondre à la valeur dans aes()
+  # The key of the values vector MUST match the value used in aes()
   colour_scale <- ggplot2::scale_colour_manual(
     name   = NULL,
     values = c("Ring ditch enclosure" = "red"),
@@ -199,20 +214,20 @@ RESPONSE_LABELS_ASCII <- c(
 }
 
 # ============================================================================
-# .add_rd_center_layers — FIX couleur dans aes() pour légende propre
+# .add_rd_center_layers — colour inside aes() for a clean legend
 # ============================================================================
 .add_rd_center_layers <- function(mc_centers, site_key, order = 4) {
   centers_df <- dplyr::filter(mc_centers, site == site_key)
   if (nrow(centers_df) == 0) return(list(geom = NULL, scale = NULL))
   
-  # colour ET shape dans aes() — seul moyen de contrôler les deux dans la légende
+  # colour AND shape inside aes() — the only way to control both in the legend
   geom_layer <- ggplot2::geom_point(
     data    = centers_df,
     mapping = ggplot2::aes(
       x      = X_m,
       y      = Y_m,
       shape  = "Ring ditch center",
-      colour = "Ring ditch center"    # ← dans aes() pour légende
+      colour = "Ring ditch center"    # inside aes() for the legend
     ),
     size        = 3,
     stroke      = 2,
@@ -220,7 +235,7 @@ RESPONSE_LABELS_ASCII <- c(
     show.legend = TRUE
   )
   
-  # scale_shape_manual pour le center — colour via override.aes
+  # scale_shape_manual for the centre — colour via override.aes
   shape_scale <- ggplot2::scale_shape_manual(
     name   = NULL,
     values = c("Ring ditch center" = 4),
@@ -237,11 +252,11 @@ RESPONSE_LABELS_ASCII <- c(
     )
   )
   
-  # scale_colour_manual dédiée — à ajouter après new_scale("colour")
+  # dedicated scale_colour_manual — to be added after new_scale("colour")
   colour_scale <- ggplot2::scale_colour_manual(
     name   = NULL,
     values = c("Ring ditch center" = "red"),
-    guide  = "none"   # shape_scale porte déjà la légende
+    guide  = "none"   # shape_scale already carries the legend
   )
   
   list(geom = geom_layer, shape_scale = shape_scale, colour_scale = colour_scale)
@@ -249,7 +264,7 @@ RESPONSE_LABELS_ASCII <- c(
 
 # ============================================================================
 # .add_scale_bar_sf
-# Scale bar sobre (style ticks) pour cartes en coord_sf (WGS84 / UTM)
+# Plain scale bar (tick style) for coord_sf maps (WGS84 / UTM)
 # ============================================================================
 .add_scale_bar_sf <- function(bbox_sf,
                               length_km    = 0.2,
@@ -261,7 +276,7 @@ RESPONSE_LABELS_ASCII <- c(
                               line_lwd     = 0.8,
                               colour       = "black") {
   
-  # bbox en UTM pour travailler en mètres
+  # bbox in UTM to work in metres
   bb <- sf::st_bbox(bbox_sf)
   
   dx <- as.numeric(bb["xmax"] - bb["xmin"])
@@ -282,7 +297,7 @@ RESPONSE_LABELS_ASCII <- c(
                   paste0(length_km / 2 * 1000, " m"),
                   paste0(length_km * 1000,     " m"))
   
-  # Ligne principale
+  # Main line
   bar_line <- ggplot2::geom_segment(
     data = data.frame(x = x_start, xend = x_end,
                       y = y_base,  yend = y_base),
@@ -292,7 +307,7 @@ RESPONSE_LABELS_ASCII <- c(
     inherit.aes = FALSE
   )
   
-  # Ticks verticaux
+  # Vertical ticks
   tick_segs <- do.call(rbind, lapply(ticks, function(xt) {
     data.frame(x = xt, xend = xt,
                y = y_base - tick_h,
@@ -327,7 +342,7 @@ RESPONSE_LABELS_ASCII <- c(
   list(bar_line, tick_lines, tick_labels)
 }
 # ----------------------------------------------------------------------------
-# 1. Tableau Moran I par catégorie de matrice
+# 1. Moran's I table by matrix category
 # ----------------------------------------------------------------------------
 table_moran_by_category <- function(moran_df,
                                     p_col        = "P_mc",
@@ -368,9 +383,9 @@ table_moran_by_category <- function(moran_df,
   sj_table <- sjPlot::tab_df(
     df_tab,
     title = paste0(
-      "Autocorrélation spatiale (I de Moran)",
-      if (!is.null(filter_matrix)) paste0(" — matrice ", paste(filter_matrix, collapse = ", ")) else " — par catégorie",
-      if (signif_only) " — résultats significatifs uniquement" else ""
+      "Spatial autocorrelation (Moran's I)",
+      if (!is.null(filter_matrix)) paste0(" — matrix ", paste(filter_matrix, collapse = ", ")) else " — by category",
+      if (signif_only) " — significant results only" else ""
     ),
     digits         = digits,
     show.rownames  = FALSE,
@@ -394,10 +409,10 @@ build_topo_layers <- function(zone_poly,
                               crs_out        = 32622) {
   
   if (!requireNamespace("ggpattern", quietly = TRUE))
-    stop("ggpattern requis : install.packages('ggpattern')")
-  if (!requireNamespace("elevatr", quietly = TRUE)) stop("elevatr requis")
-  if (!requireNamespace("terra",   quietly = TRUE)) stop("terra requis")
-  if (!requireNamespace("sf",      quietly = TRUE)) stop("sf requis")
+    stop("ggpattern required: install.packages('ggpattern')")
+  if (!requireNamespace("elevatr", quietly = TRUE)) stop("elevatr required")
+  if (!requireNamespace("terra",   quietly = TRUE)) stop("terra required")
+  if (!requireNamespace("sf",      quietly = TRUE)) stop("sf required")
   
   bb        <- sf::st_bbox(sf::st_transform(zone_poly, 4326))
   zone_rect <- sf::st_sf(geometry = sf::st_as_sfc(bb), crs = 4326)
@@ -413,7 +428,7 @@ build_topo_layers <- function(zone_poly,
                                           bb["ymin"], bb["ymax"]))
   
   if (all(is.na(terra::values(mnt_crop)))) {
-    warning("Raster MNT vide")
+    warning("Empty DEM raster")
     return(list(layers = list(), layers_path = list(),
                 contours_sf = NULL, contours_df = NULL, rd_line_sf = NULL))
   }
@@ -426,7 +441,7 @@ build_topo_layers <- function(zone_poly,
   niveaux  <- sort(unique(round(niveaux, 0)))
   
   if (length(niveaux) < 2) {
-    warning("Trop peu de niveaux — site plat ?")
+    warning("Too few levels — flat site?")
     return(list(layers = list(), layers_path = list(),
                 contours_sf = NULL, contours_df = NULL, rd_line_sf = NULL))
   }
@@ -443,7 +458,7 @@ build_topo_layers <- function(zone_poly,
   )
   
   if (length(clines) == 0) {
-    warning("Aucune courbe de niveau générée")
+    warning("No contour lines generated")
     return(list(layers = list(), layers_path = list(),
                 contours_sf = NULL, contours_df = NULL, rd_line_sf = NULL))
   }
@@ -483,7 +498,7 @@ build_topo_layers <- function(zone_poly,
     dplyr::slice(ceiling(dplyr::n() / 2)) |>
     dplyr::ungroup()
   
-  # ── layers_path : topo seule (SANS Ring Ditch — géré séparément)
+  # ── layers_path: topo only (WITHOUT Ring Ditch — handled separately)
   layers_path <- list(
     ggplot2::geom_path(
       data    = dplyr::filter(contours_df, !is_major),
@@ -506,7 +521,7 @@ build_topo_layers <- function(zone_poly,
       )
     ))
   
-  # ── layers (sf) : topo seule (SANS Ring Ditch — géré séparément)
+  # ── layers (sf): topo only (WITHOUT Ring Ditch — handled separately)
   layers_sf <- list(
     ggplot2::geom_sf(
       data      = dplyr::filter(contours_sf, !is_major),
@@ -527,19 +542,19 @@ build_topo_layers <- function(zone_poly,
       )
     ))
   
-  # rd_line_sf stocké séparément — les fonctions de carte l'ajoutent via
-  # .add_rd_enclosure_layers() avec le bon mode (use_sf ou non)
+  # rd_line_sf stored separately — the map functions add it via
+  # .add_rd_enclosure_layers() with the right mode (use_sf or not)
   return(list(
     layers      = layers_sf,
     layers_path = layers_path,
     contours_sf = contours_sf,
     contours_df = contours_df,
-    rd_line_sf  = rd_line_sf     # stocké, jamais intégré dans layers/layers_path
+    rd_line_sf  = rd_line_sf     # stored, never merged into layers/layers_path
   ))
 }
 
-# FIX build_all_topo_layers : transmet explicitement tous les paramètres
-# au lieu de `...` (qui était silencieusement ignoré)
+# build_all_topo_layers: passes every parameter explicitly instead of `...`
+# (which was silently ignored).
 build_all_topo_layers <- function(site_polys,
                                   xls_rd         = NULL,
                                   rd_sites       = NULL,
@@ -556,7 +571,7 @@ build_all_topo_layers <- function(site_polys,
   names(topo_list) <- names(site_polys)
   
   for (site_name in names(site_polys)) {
-    cat("  Téléchargement MNT :", site_name, "... ")
+    cat("  Downloading DEM:", site_name, "... ")
     
     rd_line <- NULL
     if (!is.null(xls_rd) && file.exists(xls_rd)) {
@@ -594,269 +609,27 @@ build_all_topo_layers <- function(site_polys,
         crs_out        = crs_out
       ),
       error = function(e) {
-        warning("Échec MNT pour ", site_name, " : ", conditionMessage(e))
+        warning("DEM failed for ", site_name, ": ", conditionMessage(e))
         list(layers = list(), layers_path = list(),
              contours_sf = NULL, contours_df = NULL, rd_line_sf = NULL)
       }
     )
-    cat("✅\n")
+    cat("[OK]\n")
   }
   return(topo_list)
 }
 
-plot_topo_only <- function(topo_by_site,
-                           mc_centers    = NULL,
-                           wetland_zones = NULL,      # ← NOUVEAU
-                           export_dir    = NULL,
-                           dpi           = 300) {
-  
-  if (is.null(topo_by_site) || length(topo_by_site) == 0) {
-    warning("Aucune donnée topo fournie")
-    return(invisible(NULL))
-  }
-  
-  plots_out <- list()
-  
-  for (site_name in names(topo_by_site)) {
-    
-    topo_data   <- topo_by_site[[site_name]]
-    contours_df <- topo_data$contours_df
-    contours_sf <- topo_data$contours_sf
-    
-    if (is.null(topo_data$layers_path) || length(topo_data$layers_path) == 0) {
-      cat("⚠️ Pas de couches topo pour :", site_name, "\n"); next
-    }
-    if (is.null(contours_df) || nrow(contours_df) == 0) {
-      cat("⚠️ Pas de données de contour pour :", site_name, "\n"); next
-    }
-    
-    has_wetland <- !is.null(wetland_zones) && !is.null(wetland_zones[[site_name]])
-    has_rd      <- !is.null(topo_data$rd_line_sf)
-    has_center  <- !is.null(mc_centers) &&
-      nrow(dplyr::filter(mc_centers, site == site_name)) > 0
-    
-    # -------------------------------------------------------------------------
-    # p_path — version coord_fixed (geom_path)
-    # -------------------------------------------------------------------------
-    p_path <- ggplot2::ggplot() +
-      ggplot2::geom_path(
-        data    = dplyr::filter(contours_df, !is_major),
-        mapping = ggplot2::aes(x = X_m, y = Y_m, group = line_id),
-        colour = "grey65", linewidth = 0.25, alpha = 0.55
-      ) +
-      ggplot2::geom_path(
-        data    = dplyr::filter(contours_df, is_major),
-        mapping = ggplot2::aes(x = X_m, y = Y_m, group = line_id),
-        colour = "grey30", linewidth = 0.60, alpha = 0.75
-      ) +
-      ggplot2::geom_text(
-        data = contours_df |>
-          dplyr::filter(is_major) |>
-          dplyr::group_by(line_id, elevation) |>
-          dplyr::slice(ceiling(dplyr::n() / 2)) |>
-          dplyr::ungroup(),
-        mapping = ggplot2::aes(x = X_m, y = Y_m, label = round(elevation, 0)),
-        size = 2.5, colour = "grey30", fontface = "bold", check_overlap = TRUE
-      )
-    
-    # Wetland (use_sf = FALSE pour coord_fixed)
-    if (has_wetland) {
-      wl     <- .add_wetland_layer(wetland_zones[[site_name]], use_sf = FALSE, order = 5)
-      p_path <- p_path + wl$geom + wl$dummy + wl$fill_scale
-    }
-    
-    # Ring Ditch Enclosure (use_sf = FALSE pour coord_fixed)
-    if (has_rd) {
-      if (has_wetland) p_path <- p_path + ggnewscale::new_scale("colour")
-      rd     <- .add_rd_enclosure_layers(topo_data$rd_line_sf, use_sf = FALSE, order = 2)
-      p_path <- p_path + rd$geom + rd$colour_scale + rd$linetype_scale
-    }
-    
-    # Centre MC
-    if (has_center) {
-      cs <- dplyr::filter(mc_centers, site == site_name)
-      if (has_rd) p_path <- p_path + ggnewscale::new_scale("colour")
-      p_path <- p_path +
-        ggplot2::geom_point(
-          data    = cs,
-          mapping = ggplot2::aes(x = X_m, y = Y_m,
-                                 shape  = "Ring ditch center",
-                                 colour = "Ring ditch center"),
-          size = 6, stroke = 2.5, inherit.aes = FALSE, show.legend = TRUE
-        ) +
-        ggplot2::scale_shape_manual(
-          name   = NULL,
-          values = c("Ring ditch center" = 4),
-          guide  = ggplot2::guide_legend(
-            order        = 4,
-            override.aes = list(colour = "red", size = 4, stroke = 2,
-                                linetype = 0, linewidth = 0)
-          )
-        ) +
-        ggplot2::scale_colour_manual(
-          name   = NULL,
-          values = c("Ring ditch center" = "red"),
-          guide  = "none"
-        ) +
-        ggplot2::geom_text(
-          data    = cs,
-          mapping = ggplot2::aes(x = X_m, y = Y_m, label = site),
-          vjust = -1.5, size = 4, fontface = "bold", colour = "darkred",
-          inherit.aes = FALSE
-        )
-    }
-    
-    p_path <- p_path +
-      ggplot2::coord_fixed() +
-      ggplot2::labs(
-        title    = paste0("Site : ", site_name, " — Courbes de niveau (10 m / 50 m)"),
-        subtitle = paste0(
-          "Altitude : [",
-          round(min(contours_df$elevation, na.rm = TRUE), 0), " - ",
-          round(max(contours_df$elevation, na.rm = TRUE), 0),
-          " m] | Courbes maîtresses (50 m) en gras | ✚ = centre MC",
-          if (has_rd)      " | --- = Ring Ditch Enclosure" else "",
-          if (has_wetland) " | \\\\\\  = Wetland"           else ""
-        ),
-        x = "X (m, UTM 22N)", y = "Y (m, UTM 22N)"
-      ) +
-      ggplot2::theme_bw(base_size = 12) +
-      ggplot2::theme(
-        panel.grid.minor = ggplot2::element_blank(),
-        panel.grid.major = ggplot2::element_line(colour = "grey90", linewidth = 0.3),
-        plot.title       = ggplot2::element_text(face = "bold", size = 14, hjust = 0.5),
-        plot.subtitle    = ggplot2::element_text(size = 10, colour = "grey40", hjust = 0.5),
-        legend.position  = "right",
-        legend.key       = ggplot2::element_rect(fill = "white", colour = NA)
-      )
-    
-    # -------------------------------------------------------------------------
-    # p_sf — version coord_sf (geom_sf)
-    # -------------------------------------------------------------------------
-    if (!is.null(contours_sf) && nrow(contours_sf) > 0) {
-      
-      p_sf <- ggplot2::ggplot() +
-        ggplot2::geom_sf(
-          data   = dplyr::filter(contours_sf, !is_major),
-          colour = "grey65", linewidth = 0.25, alpha = 0.55
-        ) +
-        ggplot2::geom_sf(
-          data   = dplyr::filter(contours_sf, is_major),
-          colour = "grey30", linewidth = 0.60, alpha = 0.75
-        ) +
-        ggplot2::geom_sf_label(
-          data    = dplyr::filter(contours_sf, is_major),
-          ggplot2::aes(label = round(elevation, 0)),
-          size = 2.5, colour = "grey30",
-          fill = scales::alpha("white", 0.7), label.size = 0, check_overlap = TRUE
-        )
-      
-      # Wetland (use_sf = TRUE pour coord_sf)
-      if (has_wetland) {
-        wl   <- .add_wetland_layer(wetland_zones[[site_name]], use_sf = TRUE, order = 5)
-        p_sf <- p_sf + wl$geom + wl$dummy + wl$fill_scale
-      }
-      
-      # Ring Ditch Enclosure (use_sf = TRUE pour coord_sf)
-      if (has_rd) {
-        if (has_wetland) p_sf <- p_sf + ggnewscale::new_scale("colour")
-        rd   <- .add_rd_enclosure_layers(topo_data$rd_line_sf, use_sf = TRUE, order = 2)
-        p_sf <- p_sf + rd$geom + rd$colour_scale + rd$linetype_scale
-      }
-      
-      # Centre MC
-      if (has_center) {
-        cs    <- dplyr::filter(mc_centers, site == site_name)
-        cs_sf <- sf::st_as_sf(cs, coords = c("X_m", "Y_m"), crs = 32622)
-        if (has_rd) p_sf <- p_sf + ggnewscale::new_scale("colour")
-        p_sf  <- p_sf +
-          ggplot2::geom_sf(
-            data    = cs_sf,
-            mapping = ggplot2::aes(shape  = "Ring ditch center",
-                                   colour = "Ring ditch center"),
-            size = 6, stroke = 2.5, inherit.aes = FALSE, show.legend = TRUE
-          ) +
-          ggplot2::scale_shape_manual(
-            name   = NULL,
-            values = c("Ring ditch center" = 4),
-            guide  = ggplot2::guide_legend(
-              order        = 4,
-              override.aes = list(colour = "red", size = 4, stroke = 2,
-                                  linetype = 0, linewidth = 0)
-            )
-          ) +
-          ggplot2::scale_colour_manual(
-            name   = NULL,
-            values = c("Ring ditch center" = "red"),
-            guide  = "none"
-          ) +
-          ggplot2::geom_sf_label(
-            data    = cs_sf,
-            ggplot2::aes(label = site),
-            nudge_y = 30, size = 4, fontface = "bold", colour = "darkred",
-            fill = scales::alpha("white", 0.7), label.size = 0
-          )
-      }
-      
-      p_sf <- p_sf +
-        ggplot2::coord_sf(crs = 32622) +
-        ggplot2::labs(
-          title    = paste0("Site : ", site_name, " — Courbes de niveau (10 m / 50 m) [sf]"),
-          subtitle = paste0(
-            "Altitude : [",
-            round(min(contours_sf$elevation, na.rm = TRUE), 0), " - ",
-            round(max(contours_sf$elevation, na.rm = TRUE), 0), " m]",
-            if (has_rd)      " | --- = Ring Ditch Enclosure" else "",
-            if (has_wetland) " | \\\\\\  = Wetland"           else ""
-          ),
-          x = "X (m, UTM 22N)", y = "Y (m, UTM 22N)"
-        ) +
-        ggplot2::theme_bw(base_size = 12) +
-        ggplot2::theme(
-          panel.grid.minor = ggplot2::element_blank(),
-          plot.title       = ggplot2::element_text(face = "bold", size = 14, hjust = 0.5),
-          plot.subtitle    = ggplot2::element_text(size = 10, colour = "grey40", hjust = 0.5),
-          legend.position  = "right",
-          legend.key       = ggplot2::element_rect(fill = "white", colour = NA)
-        )
-      
-      plots_out[[paste0(site_name, "_sf")]] <- p_sf
-      if (!is.null(export_dir)) {
-        if (!dir.exists(export_dir))
-          dir.create(export_dir, recursive = TRUE, showWarnings = FALSE)
-        ggplot2::ggsave(
-          file.path(export_dir, paste0("topo_only_", site_name, "_sf.png")),
-          plot = p_sf, width = 8, height = 8, dpi = dpi
-        )
-      }
-      print(p_sf)
-    }
-    
-    plots_out[[paste0(site_name, "_path")]] <- p_path
-    if (!is.null(export_dir)) {
-      ggplot2::ggsave(
-        file.path(export_dir, paste0("topo_only_", site_name, "_path.png")),
-        plot = p_path, width = 8, height = 8, dpi = dpi
-      )
-    }
-    print(p_path)
-    cat("✅ Topo site", site_name, "-", nrow(contours_df), "segments\n")
-  }
-  
-  invisible(plots_out)
-}
-
 # ----------------------------------------------------------------------------
-# build_wetland_zones (inchangé)
+# build_wetland_zones — convex-hull buffers around E. oleracea per site
 # ----------------------------------------------------------------------------
 
 build_wetland_zones <- function(df, buffer_m = 30, crs_out = 32622, min_pts = 3) {
-  if (!requireNamespace("sf", quietly = TRUE)) stop("sf requis")
+  if (!requireNamespace("sf", quietly = TRUE)) stop("sf required")
   
   df_ol <- df |> dplyr::filter(species == "oleracea", !is.na(X_m), !is.na(Y_m))
   
   if (nrow(df_ol) == 0) {
-    warning("Aucun individu oleracea trouvé dans df — wetland_zones sera vide.")
+    warning("No oleracea individual found in df — wetland_zones will be empty.")
     return(list())
   }
   
@@ -867,7 +640,7 @@ build_wetland_zones <- function(df, buffer_m = 30, crs_out = 32622, min_pts = 3)
   for (st in sites) {
     pts <- df_ol |> dplyr::filter(site == st)
     if (nrow(pts) < min_pts) {
-      cat("⚠️  Site", st, ":", nrow(pts), "oleracea < min_pts (", min_pts, ") — zone ignorée\n")
+      cat("[!] Site", st, ":", nrow(pts), "oleracea < min_pts (", min_pts, ") — zone skipped\n")
       zones[[st]] <- NULL
       next
     }
@@ -875,187 +648,10 @@ build_wetland_zones <- function(df, buffer_m = 30, crs_out = 32622, min_pts = 3)
     hull   <- pts_sf |> dplyr::summarise(do_union = FALSE) |> sf::st_convex_hull()
     zone   <- sf::st_buffer(hull, dist = buffer_m)
     zones[[st]] <- zone
-    cat("✅ Zone humide", st, ":", nrow(pts), "oleracea | buffer", buffer_m, "m\n")
+    cat("[OK] Wetland zone", st, ":", nrow(pts), "oleracea | buffer", buffer_m, "m\n")
   }
   
   return(zones)
-}
-
-# ============================================================================
-# CARTES BRUTES
-# ============================================================================
-plot_raw_mechanical_maps <- function(df,
-                                     responses,
-                                     species_pal,
-                                     mc_centers          = NULL,
-                                     topo_by_site        = NULL,
-                                     wetland_zones       = NULL,
-                                     facet_site          = TRUE,
-                                     pt_size             = 5,
-                                     show_species_border = FALSE,
-                                     export_dir          = NULL,
-                                     dpi                 = 600) {
-  
-  if (!requireNamespace("patchwork", quietly = TRUE))
-    stop("patchwork requis")
-  
-  plots_out <- list()
-  
-  for (resp in responses) {
-    if (!resp %in% names(df)) { warning("Variable absente : ", resp); next }
-    
-    resp_label <- RESPONSE_LABELS_LONG[resp]
-    
-    df_resp <- df |>
-      dplyr::filter(!is.na(.data[[resp]]), !is.na(X_m), !is.na(Y_m)) |>
-      dplyr::mutate(val = .data[[resp]], species = as.character(species))
-    
-    if (nrow(df_resp) == 0) next
-    
-    val_range  <- range(df_resp$val, na.rm = TRUE)
-    midpoint   <- median(df_resp$val, na.rm = TRUE)
-    half_range <- max(abs(val_range - midpoint))
-    scale_low  <- midpoint - half_range
-    scale_high <- midpoint + half_range
-    
-    sites_present <- sort(unique(df_resp$site))
-    
-    # ── panneau par site ──────────────────────────────────────────────────
-    .raw_map_site_panel <- function(df_site, st) {           # ① plus d'add_legend
-      
-      has_wetland <- !is.null(wetland_zones) && !is.null(wetland_zones[[st]])
-      has_rd      <- !is.null(topo_by_site)  &&
-        !is.null(topo_by_site[[st]])          &&
-        !is.null(topo_by_site[[st]]$rd_line_sf)
-      has_center  <- !is.null(mc_centers) &&
-        nrow(dplyr::filter(mc_centers, site == st)) > 0
-      
-      p <- ggplot2::ggplot()
-      
-      # Topo
-      if (!is.null(topo_by_site) && !is.null(topo_by_site[[st]]))
-        for (lyr in topo_by_site[[st]]$layers_path) p <- p + lyr
-      
-      # Dans .base_panel() et équivalents :
-      if (has_wetland) {
-        wl <- .add_wetland_layer(wetland_zones[[st]], use_sf = FALSE, order = 5)
-        p  <- p + wl$geom + wl$dummy + wl$fill_scale   # fill_scale = colour_scale
-      }
-      
-      if (has_rd) {
-        p  <- p + ggnewscale::new_scale("colour")       # ← isole colour wetland vs RD
-        rd <- .add_rd_enclosure_layers(topo_by_site[[st]]$rd_line_sf, use_sf = FALSE, order = 2)
-        p  <- p + rd$geom + rd$colour_scale + rd$linetype_scale
-      }
-      
-      # ← Nouvelle fill scale pour les points de données
-      p <- p + ggnewscale::new_scale("fill")
-      
-      # Points
-      if (show_species_border) {
-        p <- p + ggplot2::geom_point(
-          data    = df_site,
-          mapping = ggplot2::aes(x = X_m, y = Y_m, fill = val, colour = species),
-          shape = 21, size = pt_size, stroke = 0.9, alpha = 0.92,
-          inherit.aes = FALSE, key_glyph ="point"
-        )
-      } else {
-        p <- p + ggplot2::geom_point(
-          data    = df_site,
-          mapping = ggplot2::aes(x = X_m, y = Y_m, fill = val),
-          shape = 21, colour = "black",
-          size = pt_size, stroke = 0.1, alpha = 0.6, inherit.aes = FALSE, key_glyph = "point"
-        )
-      }
-      
-      # Scale fill gradient
-      p <- p + ggplot2::scale_fill_gradientn(
-        colours = c("#2C7BB6", "#ABD9E9", "#FFFFBF", "#FDAE61", "#D7191C"),
-        values  = scales::rescale(
-          c(scale_low, midpoint - half_range * 0.4, midpoint,
-            midpoint + half_range * 0.4, scale_high),
-          from = c(scale_low, scale_high)
-        ),
-        limits  = c(scale_low, scale_high),
-        oob     = scales::squish,
-        name    = resp_label,
-        guide   = ggplot2::guide_colorbar(
-          order          = 1,
-          barheight      = ggplot2::unit(6, "cm"),
-          barwidth       = ggplot2::unit(0.8, "cm"),
-          title.position = "top",
-          title.hjust    = 0.5
-        )
-      )
-      
-      # Centre MC — après new_scale("colour") pour isoler du RD enclosure
-      if (has_center) {
-        p    <- p + ggnewscale::new_scale("colour")
-        mc_l <- .add_rd_center_layers(mc_centers, st, order = 3)
-        p    <- p + mc_l$geom + mc_l$shape_scale + mc_l$colour_scale
-      }
-      
-      p <- p +
-        ggplot2::coord_fixed() +
-        ggplot2::labs(title = st, x = "X (m, UTM 22N)", y = "Y (m, UTM 22N)") +
-        ggplot2::theme_bw(base_size = 11) +
-        ggplot2::theme(
-          panel.grid.minor = ggplot2::element_blank(),
-          plot.title       = ggplot2::element_text(face = "bold", size = 12, hjust = 0.5),
-          legend.position  = "right",
-          legend.key.size  = ggplot2::unit(0.8, "cm"),
-          legend.box       = "vertical",
-          legend.spacing.y = ggplot2::unit(0.2, "cm"),
-          legend.key       = ggplot2::element_rect(fill = "white", colour = NA)
-        )
-      
-      return(p)
-    }
-    # ── fin .raw_map_site_panel ───────────────────────────────────────────
-    
-    panel_list <- list()
-    
-    for (st in sites_present) {
-      df_site <- df_resp |> dplyr::filter(site == st)
-      if (nrow(df_site) == 0) next
-      panel_list[[st]] <- .raw_map_site_panel(df_site, st)  # ② plus d'add_legend
-    }
-    
-    if (length(panel_list) == 0) next
-    
-    fig <- patchwork::wrap_plots(panel_list, nrow = 1) +
-      patchwork::plot_layout(guides = "collect",
-                             widths = rep(1, length(panel_list))) +
-      patchwork::plot_annotation(
-        title    = resp_label,
-        subtitle = paste0(
-          "Raw mechanical data map \u2014 Blue (Low) \u2192 Red (High)",
-          if (show_species_border) " | Border = species" else ""
-        ),
-        theme = ggplot2::theme(
-          plot.title    = ggplot2::element_text(face = "bold", size = 14,
-                                                hjust = 0.5),
-          plot.subtitle = ggplot2::element_text(size = 9, colour = "grey40",
-                                                hjust = 0.5)
-        )
-      )
-    
-    plots_out[[resp]] <- fig
-    
-    if (!is.null(export_dir)) {
-      if (!dir.exists(export_dir)) dir.create(export_dir, recursive = TRUE)
-      ggplot2::ggsave(
-        file.path(export_dir, paste0("raw_map_", resp, ".png")),
-        plot = fig, width = max(10, length(panel_list) * 5.5), height = 8,
-        units = "in", dpi = dpi, bg = "white"
-      )
-      cat("\u2705 Carte brute sauvegard\u00e9e : raw_map_", resp, ".png\n", sep = "")
-    }
-    
-    print(fig)
-  }
-  
-  invisible(plots_out)
 }
 
 # ============================================================================
@@ -1130,8 +726,22 @@ plot_getis_map_gi_only <- function(getis_df,
   }
   
   p <- p + ggnewscale::new_scale("fill")
-  
+
+  # Invisible layer carrying all 7 Gi classes: guarantees a complete legend
+  # with the correct colour for EVERY class, even those absent from the data
+  # (works around ggnewscale dropping unused fills from the key glyphs).
+  gi_all <- data.frame(
+    X_m      = NA_real_, Y_m = NA_real_,
+    Gi_class = factor(names(gi_pal), levels = names(gi_pal)),
+    pt_size  = 0
+  )
+
   p <- p +
+    ggplot2::geom_point(
+      data = gi_all,
+      ggplot2::aes(fill = Gi_class, size = pt_size),
+      shape = 21, colour = "grey30", stroke = 0.5, na.rm = TRUE
+    ) +
     ggplot2::geom_point(
       ggplot2::aes(fill = Gi_class, size = pt_size),
       shape = 21, colour = "grey30", stroke = 0.5, alpha = 0.92
@@ -1205,14 +815,14 @@ plot_getis_map_gi_only <- function(getis_df,
   
   if (!is.null(export_path)) {
     ggplot2::ggsave(export_path, plot = fig, width = 7.5, height = 7, dpi = 600)
-    cat("\u2705 Getis-Ord Z(Gi) sauvegard\u00e9 :", export_path, "\n")
+    cat("[OK] Getis-Ord Z(Gi) saved:", export_path, "\n")
   }
-  
+
   invisible(fig)
 }
 
 # ============================================================================
-# plot_getis_map_gistar_only — miroir de plot_getis_map_gi_only, Gi★
+# plot_getis_map_gistar_only — mirror of plot_getis_map_gi_only, Gi★
 # ============================================================================
 plot_getis_map_gistar_only <- function(getis_df,
                                        species_key,
@@ -1273,8 +883,22 @@ plot_getis_map_gistar_only <- function(getis_df,
   }
   
   p <- p + ggnewscale::new_scale("fill")
-  
+
+  # Invisible layer carrying all 7 Gi\u2605 classes: guarantees a complete legend
+  # with the correct colour for EVERY class, even those absent from the data
+  # (works around ggnewscale dropping unused fills from the key glyphs).
+  gistar_all <- data.frame(
+    X_m          = NA_real_, Y_m = NA_real_,
+    Gistar_class = factor(names(gi_pal), levels = names(gi_pal)),
+    pt_size      = 0
+  )
+
   p <- p +
+    ggplot2::geom_point(
+      data = gistar_all,
+      ggplot2::aes(fill = Gistar_class, size = pt_size),
+      shape = 21, colour = "grey30", stroke = 0.5, na.rm = TRUE
+    ) +
     ggplot2::geom_point(
       ggplot2::aes(fill = Gistar_class, size = pt_size),
       shape = 21, colour = "grey30", stroke = 0.5, alpha = 0.92
@@ -1354,7 +978,7 @@ plot_getis_map_gistar_only <- function(getis_df,
   if (!is.null(export_path)) {
     ggplot2::ggsave(export_path, plot = p,
                     width = 7.5, height = 7, dpi = 600)
-    cat("\u2705 Getis-Ord Z(Gi\u2605) sauvegard\u00e9 :", export_path, "\n")
+    cat("[OK] Getis-Ord Z(Gi\u2605) saved:", export_path, "\n")
   }
   
   invisible(p)
@@ -1363,8 +987,8 @@ plot_getis_map_gistar_only <- function(getis_df,
 
 # ============================================================================
 # plot_all_getis_maps_gi_only
-# Wrapper itératif sur plot_getis_map_gi_only
-# Signature identique à plot_all_getis_maps_gistar_only
+# Iterative wrapper over plot_getis_map_gi_only.
+# Same signature as plot_all_getis_maps_gistar_only.
 # ============================================================================
 
 plot_all_getis_maps_gi_only <- function(getis_df,
@@ -1386,23 +1010,22 @@ plot_all_getis_maps_gi_only <- function(getis_df,
     sp     <- parsed$species
     st     <- parsed$site
     
-    # Layers topo (geom_path, cohérent avec coord_sf car on convertit en sf
-    # via layers_path → ici on utilise layers sf pour coord_sf)
+    # Topo layers (sf layers for coord_sf)
     topo_layers <- if (!is.null(topo_by_site) && !is.null(topo_by_site[[st]]))
       topo_by_site[[st]]$layers else NULL
-    
+
     rd_line <- if (!is.null(topo_by_site) && !is.null(topo_by_site[[st]]))
       topo_by_site[[st]]$rd_line_sf else NULL
-    
+
     for (resp in responses) {
-      
-      # Vérifier que les données Gi existent
+
+      # Check that the Gi data exist
       df_check <- dplyr::filter(
         getis_df,
         species  == sp,
         site     == st,
         response == resp,
-        !is.na(Gi_Z)               # colonne spécifique Gi (sans auto-voisinage)
+        !is.na(Gi_Z)               # Gi-specific column (no self-neighbour)
       )
       if (nrow(df_check) == 0) next
       
@@ -1464,23 +1087,22 @@ plot_all_getis_maps_gistar_only <- function(getis_df,
     sp     <- parsed$species
     st     <- parsed$site
     
-    # Layers topo (geom_path, cohérent avec coord_sf car on convertit en sf
-    # via layers_path → ici on utilise layers sf pour coord_sf)
+    # Topo layers (sf layers for coord_sf)
     topo_layers <- if (!is.null(topo_by_site) && !is.null(topo_by_site[[st]]))
       topo_by_site[[st]]$layers else NULL
-    
+
     rd_line <- if (!is.null(topo_by_site) && !is.null(topo_by_site[[st]]))
       topo_by_site[[st]]$rd_line_sf else NULL
-    
+
     for (resp in responses) {
-      
-      # Vérifier que les données Gi★ existent
+
+      # Check that the Gi★ data exist
       df_check <- dplyr::filter(
         getis_df,
         species  == sp,
         site     == st,
         response == resp,
-        !is.na(Gistar_Z)           # colonne spécifique Gi★
+        !is.na(Gistar_Z)           # Gi★-specific column
       )
       if (nrow(df_check) == 0) next
       
@@ -1522,9 +1144,9 @@ plot_all_getis_maps_gistar_only <- function(getis_df,
 export_moran_tables_png <- function(moran_df, export_dir, p_col = "P_mc",
                                     alpha = 0.05, dpi = 600, digits = 3) {
   
-  if (!requireNamespace("sjPlot",    quietly = TRUE)) stop("sjPlot requis")
-  if (!requireNamespace("webshot2",  quietly = TRUE)) stop("webshot2 requis")
-  if (!requireNamespace("htmltools", quietly = TRUE)) stop("htmltools requis")
+  if (!requireNamespace("sjPlot",    quietly = TRUE)) stop("sjPlot required")
+  if (!requireNamespace("webshot2",  quietly = TRUE)) stop("webshot2 required")
+  if (!requireNamespace("htmltools", quietly = TRUE)) stop("htmltools required")
   
   if (!dir.exists(export_dir)) dir.create(export_dir, recursive = TRUE, showWarnings = FALSE)
   
@@ -1537,29 +1159,29 @@ export_moran_tables_png <- function(moran_df, export_dir, p_col = "P_mc",
   df_tab <- moran_df |>
     dplyr::mutate(
       Variable = dplyr::recode(response, !!!response_labels),
-      Espèce   = species, Site = site, Matrice = Matrix,
+      Species  = species, Site = site, Matrix = Matrix,
       I_Moran  = round(Moran_I, digits),
       P_norm   = round(P_norm,  digits),
       P_rand   = round(P_rand,  digits),
       P_MC     = round(.data[[p_col]], digits),
       Signif   = ifelse(.data[[p_col]] < alpha, "✓", "")
     ) |>
-    dplyr::select(Espèce, Site, Variable, Matrice,
+    dplyr::select(Species, Site, Variable, Matrix,
                   I_Moran, P_norm, P_rand, P_MC, Signif) |>
-    dplyr::arrange(Espèce, Site, Variable, Matrice)
+    dplyr::arrange(Species, Site, Variable, Matrix)
   
   df_signif <- df_tab |> dplyr::filter(Signif == "✓")
   
   .save_table_png <- function(df, title_str, filename, dpi) {
     if (nrow(df) == 0) {
-      warning("Tableau vide — pas d'export pour : ", filename)
+      warning("Empty table — nothing exported for: ", filename)
       return(invisible(NULL))
     }
-    
+
     html_obj  <- sjPlot::tab_df(df, title = title_str, digits = digits,
                                 show.rownames = FALSE, alternate.rows = TRUE,
-                                col.header = c("Espèce", "Site", "Variable", "Matrice",
-                                               "I de Moran", "p (normal.)", "p (rand.)",
+                                col.header = c("Species", "Site", "Variable", "Matrix",
+                                               "Moran's I", "p (normal.)", "p (rand.)",
                                                "p (MC)", "Sig."))
     html_path <- tempfile(fileext = ".html")
     writeLines(html_obj$page.content, html_path)
@@ -1579,27 +1201,27 @@ export_moran_tables_png <- function(moran_df, export_dir, p_col = "P_mc",
         delay   = 2
       ),
       error = function(e) {
-        warning("webshot2 a échoué pour ", filename, " : ", conditionMessage(e),
-                "\n  → vérifiez que Chrome/Chromium est installé et accessible.")
+        warning("webshot2 failed for ", filename, ": ", conditionMessage(e),
+                "\n  -> check that Chrome/Chromium is installed and reachable.")
       }
     )
     
     unlink(html_path)
     if (file.exists(png_path))
-      cat("✅ Tableau PNG exporté :", filename, "(", nrow(df), "lignes,", dpi, "dpi)\n")
+      cat("[OK] PNG table exported:", filename, "(", nrow(df), "rows,", dpi, "dpi)\n")
     
     invisible(png_path)
   }
   
-  .save_table_png(df_tab,    "I de Moran — tableau complet",         "moran_table_complet.png",    dpi)
-  .save_table_png(df_signif, "I de Moran — résultats significatifs", "moran_table_significatif.png", dpi)
+  .save_table_png(df_tab,    "Moran's I — full table",          "moran_table_complet.png",    dpi)
+  .save_table_png(df_signif, "Moran's I — significant results", "moran_table_significatif.png", dpi)
 }
 # ============================================================================
-# plot_residual_maps — VERSION AMÉLIORÉE
-# Panel par réponse, un sous-panneau par site (comme les autres cartes du
-# pipeline) : topo, wetland, ring-ditch, centre MC, résidu en fill divergent
-# (bleu/rouge), taille ∝ |résidu|, légende collectée, annotation Moran
-# optionnelle (résultats de la Partie 6B) directement dans le sous-titre.
+# plot_residual_maps
+# One panel per response, one sub-panel per site (like the other maps in the
+# pipeline): topo, wetland, ring-ditch, MC centre, residual as a diverging
+# fill (blue/red), size ∝ |residual|, collected legend, optional Moran
+# annotation (from PART 5B) directly in the subtitle.
 # ============================================================================
 
 plot_residual_maps <- function(df,
@@ -1614,7 +1236,7 @@ plot_residual_maps <- function(df,
                                export_dir,
                                dpi = 600) {
   
-  if (!requireNamespace("patchwork", quietly = TRUE)) stop("patchwork requis")
+  if (!requireNamespace("patchwork", quietly = TRUE)) stop("patchwork required")
   
   plots_out <- list()
   
@@ -1641,13 +1263,13 @@ plot_residual_maps <- function(df,
       df_used    <- df[used_rows, ]
       
       if (nrow(df_used) != length(residuals(mod))) {
-        warning("Mismatch pour ", key, " — skip")
+        warning("Mismatch for ", key, " — skipped")
         next
       }
       df_used$residual <- residuals(mod)
       
       if (!all(c("X_m", "Y_m") %in% names(df_used))) {
-        warning("Coordonnées manquantes pour ", key, " — skip")
+        warning("Missing coordinates for ", key, " — skipped")
         next
       }
       
@@ -1686,7 +1308,7 @@ plot_residual_maps <- function(df,
         ggplot2::scale_fill_gradient2(
           low = "#2166AC", mid = "white", high = "#B2182B",
           midpoint = 0, limits = c(-lim, lim),
-          name  = "Résidu\n(standardisé)",
+          name  = "Residual\n(standardised)",
           guide = ggplot2::guide_colorbar(
             order = 1, barheight = ggplot2::unit(5, "cm"),
             barwidth = ggplot2::unit(0.7, "cm")
@@ -1706,7 +1328,7 @@ plot_residual_maps <- function(df,
         if (nrow(mr) > 0)
           moran_lab <- sprintf("Moran I = %.3f, p = %.4f%s",
                                mr$Moran_I[1], mr$P_value[1],
-                               ifelse(mr$SAC_present[1], " \u26a0\ufe0f", ""))
+                               ifelse(mr$SAC_present[1], " [!]", ""))
       }
       
       p <- p +
@@ -1733,7 +1355,7 @@ plot_residual_maps <- function(df,
       patchwork::plot_layout(guides = "collect") +
       patchwork::plot_annotation(
         title    = RESPONSE_LABELS_LONG[resp],
-        subtitle = "Résidus du LMM (trait ~ distance_rd + ont + (1|espèce)) \u2014 taille \u221d |résidu|",
+        subtitle = "LMM residuals (trait ~ distance_rd + ont + (1|species)) \u2014 size \u221d |residual|",
         theme = ggplot2::theme(
           plot.title    = ggplot2::element_text(face = "bold", size = 14, hjust = 0.5),
           plot.subtitle = ggplot2::element_text(size = 9, colour = "grey40", hjust = 0.5)
@@ -1749,7 +1371,7 @@ plot_residual_maps <- function(df,
         plot = fig, width = max(10, length(panel_list) * 5), height = 7,
         dpi = dpi, bg = "white"
       )
-      cat("\u2705 residual_map_", resp, ".png exporté\n", sep = "")
+      cat("[OK] residual_map_", resp, ".png exported\n", sep = "")
     }
     
     print(fig)
@@ -1758,139 +1380,29 @@ plot_residual_maps <- function(df,
   invisible(plots_out)
 }
 
-# ----------------------------------------------------------------------------
-# plot_lmm_effects (inchangé)
-# ----------------------------------------------------------------------------
-
-plot_lmm_effects <- function(lmm_results,
-                             species_pal,
-                             alpha      = 0.05,
-                             export_dir = NULL,
-                             dpi        = 300) {
-  
-  if (!requireNamespace("ggplot2", quietly = TRUE)) stop("ggplot2 requis")
-  
-  response_labels <- c(
-    "ultimate_tensile_strength" = "UTS",
-    "maximum_strain"       = "εmax",
-    "young_modulus"             = "Ey",
-    "density"                   = "ρ",
-    "specific_modulus"          = "E'" 
-  )
-  
-  coef_rows <- lapply(names(lmm_results), function(nm) {
-    res      <- lmm_results[[nm]]
-    coef     <- res$coef
-    zone_row <- coef[grepl("^zone|^dist_sc", coef$term), ]
-    if (nrow(zone_row) == 0) return(NULL)
-    data.frame(
-      species  = res$species,
-      response = dplyr::recode(res$response, !!!response_labels),
-      estimate = zone_row$estimate[1],
-      se       = zone_row$std_error[1],
-      p_value  = zone_row$p_value[1],
-      icc      = res$icc,
-      n        = res$n,
-      term     = zone_row$term[1],
-      stringsAsFactors = FALSE
-    )
-  })
-  
-  coef_df <- dplyr::bind_rows(coef_rows)
-  if (nrow(coef_df) == 0) { warning("Aucun coefficient LMM extrait."); return(invisible(NULL)) }
-  
-  coef_df <- coef_df |>
-    dplyr::mutate(
-      ci_low  = estimate - 1.96 * se,
-      ci_high = estimate + 1.96 * se,
-      signif  = p_value < alpha,
-      label_p = dplyr::case_when(
-        p_value < 0.001 ~ "p < 0.001",
-        p_value < 0.01  ~ paste0("p = ", round(p_value, 3)),
-        TRUE            ~ paste0("p = ", round(p_value, 2))
-      ),
-      response = factor(response, levels = c("UTS", "εmax", "Ey", "Density"))
-    )
-  
-  p <- ggplot2::ggplot(
-    coef_df,
-    ggplot2::aes(x = estimate, y = response, colour = species, shape = signif)
-  ) +
-    ggplot2::geom_vline(xintercept = 0, linetype = "dashed",
-                        colour = "grey50", linewidth = 0.6) +
-    ggplot2::geom_errorbarh(
-      ggplot2::aes(xmin = ci_low, xmax = ci_high),
-      height = 0.18, linewidth = 0.7, alpha = 0.8
-    ) +
-    ggplot2::geom_point(size = 3.5, stroke = 1) +
-    ggplot2::geom_text(
-      ggplot2::aes(x = ci_high + 0.02, label = label_p),
-      hjust = 0, size = 2.6, colour = "grey30"
-    ) +
-    ggplot2::scale_colour_manual(values = species_pal, name = "Espèce") +
-    ggplot2::scale_shape_manual(
-      values = c("TRUE" = 16, "FALSE" = 1),
-      labels = c("TRUE" = paste0("p < ", alpha), "FALSE" = paste0("p ≥ ", alpha)),
-      name   = "Significativité"
-    ) +
-    ggplot2::facet_wrap(~ species, ncol = 1, scales = "free_x") +
-    ggplot2::labs(
-      title    = "Effet fixe zone (Within MC vs Outside MC)",
-      subtitle = paste0(
-        "LMM : trait ~ zone + (1 | site) | Variables standardisées",
-        " | β > 0 → MC plus élevé"
-      ),
-      x = "Estimé β (± IC 95 %)",
-      y = NULL
-    ) +
-    ggplot2::theme_bw(base_size = 12) +
-    ggplot2::theme(
-      panel.grid.minor   = ggplot2::element_blank(),
-      panel.grid.major.y = ggplot2::element_blank(),
-      strip.background   = ggplot2::element_rect(fill = "grey92"),
-      strip.text         = ggplot2::element_text(face = "bold"),
-      legend.position    = "right",
-      plot.title         = ggplot2::element_text(face = "bold", size = 13),
-      plot.subtitle      = ggplot2::element_text(size = 9, colour = "grey40")
-    )
-  
-  if (!is.null(export_dir)) {
-    fpath <- file.path(export_dir, "lmm_forest_plot_zone.png")
-    ggplot2::ggsave(fpath, plot = p,
-                    width  = 9,
-                    height = 3 * dplyr::n_distinct(coef_df$species),
-                    dpi    = dpi, bg = "white")
-    cat("✅ Forest plot LMM sauvegardé :", basename(fpath), "\n")
-  }
-  
-  invisible(p)
-}
-
-
-
 # =============================================================================
-# CORRECTION 2 — plot_gls_spatial : scatter plots avec données correctes
+# plot_gls_spatial: scatter plots with correct data
 #
-# Problème : nlme::getData(mod) retourne les données standardisées mais
-#            les axes n'étaient pas labellisés comme tels.
-#            De plus, getData() peut échouer si le modèle a été estimé
-#            dans un environnement différent.
+# Problem: nlme::getData(mod) returns the standardised data but
+#            the axes were not labelled as such.
+#            Moreover, getData() can fail if the model was fitted
+#            in a different environment.
 #
-# Solution :
-#   a) Reconstruire les données depuis df (source de vérité)
-#      en filtrant sur site × species et en appliquant le même scale()
-#   b) Labelliser explicitement les axes "standardisé (z-score)"
-#   c) Ajouter une annotation rappelant que les valeurs sont centrées-réduites
+# Solution:
+#   a) Rebuild the data from df (source of truth)
+#      by filtering on site x species and applying the same scale()
+#   b) Explicitly label the axes "standardised (z-score)"
+#   c) Add an annotation noting the values are centred-scaled
 # =============================================================================
 
 # ----------------------------------------------------------------------------
-# Remplacement du bloc "Scatter plots" dans plot_gls_spatial()
-# Localisation : section "2. SCATTER PLOTS trait ~ distance_rd avec droite GLS"
+# Replaces the "Scatter plots" block in plot_gls_spatial()
+# Location: section "2. SCATTER PLOTS trait ~ distance_rd with GLS line"
 # ----------------------------------------------------------------------------
 
 .build_scatter_gls <- function(gls_results,
                                gls_summary,
-                               df,               # ← NOUVEAU : df brut transmis
+                               df,               # raw df passed in
                                species_pal,
                                export_dir,
                                alpha,
@@ -1917,9 +1429,9 @@ plot_lmm_effects <- function(lmm_results,
         r  <- gls_results[[k]]
         sp <- r$species
         
-        # ── Reconstruction des données standardisées depuis df (source sûre)
-        # Même opération que dans run_gls_spatial : centrage-réduction
-        # intra-espèce × site sur les mêmes colonnes
+        # ── Rebuild the standardised data from df (safe source)
+        # Same operation as in run_gls_spatial: centre-scale
+        # within species x site on the same columns
         cols_needed <- c(resp, "distance_rd", ont_col, "X_m", "Y_m",
                          "site", "species")
         cols_ok     <- intersect(cols_needed, names(df))
@@ -1930,21 +1442,21 @@ plot_lmm_effects <- function(lmm_results,
           tidyr::drop_na()
         
         if (nrow(df_raw) < r$n * 0.5) {
-          # Fallback si reconstruction échoue : utiliser model.frame
-          warning("Reconstruction df_raw partielle pour ", k,
-                  " — fallback model.frame")
+          # Fallback if rebuild fails: use model.frame
+          warning("Partial df_raw rebuild for ", k,
+                  " — model.frame fallback")
           df_raw <- tryCatch(
             as.data.frame(model.frame(r$model)),
             error = function(e) NULL
           )
           if (is.null(df_raw)) return(NULL)
-          # Dans ce cas les données sont déjà standardisées
+          # In this case the data are already standardised
           already_scaled <- TRUE
         } else {
           already_scaled <- FALSE
         }
         
-        # ── Standardisation (si données brutes récupérées depuis df) ──────
+        # ── Standardise (if raw data were pulled from df) ─────────────────
         if (!already_scaled) {
           df_raw[[resp]]          <- as.numeric(scale(df_raw[[resp]]))
           df_raw[["distance_rd"]] <- as.numeric(scale(df_raw[["distance_rd"]]))
@@ -1952,14 +1464,14 @@ plot_lmm_effects <- function(lmm_results,
             df_raw[[ont_col]] <- as.numeric(scale(df_raw[[ont_col]]))
         }
         
-        # ── Grille de prédiction ────────────────────────────────────────────
+        # ── Prediction grid ─────────────────────────────────────────────────
         dist_seq <- seq(
           min(df_raw[["distance_rd"]], na.rm = TRUE),
           max(df_raw[["distance_rd"]], na.rm = TRUE),
           length.out = 80
         )
         
-        # Valeur médiane de ont pour la prédiction à ont fixé
+        # Median ont value for prediction at fixed ont
         ont_col_nm <- if (ont_col %in% names(df_raw)) ont_col else
           names(df_raw)[grepl("^ont", names(df_raw))][1]
         
@@ -1978,11 +1490,11 @@ plot_lmm_effects <- function(lmm_results,
         resp_lab  <- if (resp %in% names(resp_labels)) resp_labels[[resp]] else resp
         sp_col    <- if (sp %in% names(species_pal)) species_pal[[sp]] else "steelblue"
         
-        # ── Infos de significativité pour le subtitle ─────────────────────
+        # ── Significance info for the subtitle ────────────────────────────
         p_use  <- if (!is.na(r$p_perm)) r$p_perm else r$p_param
         signif_label <- if (!is.na(p_use) && p_use < alpha) " ★" else " n.s."
         
-        # ← CORRECTION : labels axes explicitement "standardisé (z-score)"
+        # Axis labels explicitly "standardised (z-score)"
         p <- ggplot2::ggplot(
           df_raw,
           ggplot2::aes(x = distance_rd, y = .data[[resp]])
@@ -1997,11 +1509,11 @@ plot_lmm_effects <- function(lmm_results,
             linewidth = 1,
             inherit.aes = FALSE
           ) +
-          # ← CORRECTION : annotation rappelant la standardisation
+          # Annotation noting the standardisation
           ggplot2::annotate(
             "text",
             x = Inf, y = Inf,
-            label    = "Données centrées-réduites\n(z-score intra-espèce)",
+            label    = "Centred-scaled data\n(within-species z-score)",
             hjust    = 1.05, vjust = 1.3,
             size     = 2.5,
             colour   = "grey50",
@@ -2010,7 +1522,7 @@ plot_lmm_effects <- function(lmm_results,
           ggplot2::labs(
             title    = sp,
             subtitle = sprintf(
-              "β=%.3f  SE=%.3f  p_perm=%.4f%s\nMoran résiduel: I=%.3f p=%.4f %s | cor=%s%s",
+              "β=%.3f  SE=%.3f  p_perm=%.4f%s\nResidual Moran: I=%.3f p=%.4f %s | cor=%s%s",
               r$beta_distance,
               r$se_distance,
               ifelse(is.na(r$p_perm), NA, r$p_perm),
@@ -2019,15 +1531,15 @@ plot_lmm_effects <- function(lmm_results,
               ifelse(is.na(r$moran_p), NA, r$moran_p),
               r$moran_flag,
               r$cor_structure,
-              # ← CORRECTION : avertissement R² si approximatif
+              # R² warning if approximate
               if (isFALSE(r$r2_decomp_reliable))
-                paste0("\nR² approx. (cor≠none) | pseudo-R²=",
+                paste0("\nR² approx. (cor!=none) | pseudo-R²=",
                        round(r$r2_gls_pseudo, 3))
               else ""
             ),
-            # ← CORRECTION : axes labellisés "standardisé"
-            x = "Distance au centre RD (standardisée, z-score)",
-            y = paste0(resp_lab, " (standardisé, z-score)")
+            # Axes labelled "standardised"
+            x = "Distance to RD centre (standardised, z-score)",
+            y = paste0(resp_lab, " (standardised, z-score)")
           ) +
           ggplot2::theme_minimal(base_size = 10) +
           ggplot2::theme(
@@ -2046,11 +1558,11 @@ plot_lmm_effects <- function(lmm_results,
         patchwork::plot_annotation(
           title    = paste0(st, " — ",
                             if (resp %in% names(resp_labels)) resp_labels[[resp]] else resp),
-          # ← CORRECTION : subtitle rappelle la standardisation
+          # Subtitle notes the standardisation
           subtitle = paste0(
             "GLS spatial | trait ~ distance_rd + ont | ",
-            "Toutes les variables sont des z-scores intra-espèce × site\n",
-            "Droite = prédiction GLS à ont fixé à sa médiane"
+            "All variables are within-species x site z-scores\n",
+            "Line = GLS prediction at ont fixed to its median"
           ),
           theme = ggplot2::theme(
             plot.title    = ggplot2::element_text(face = "bold", size = 13),
@@ -2068,28 +1580,28 @@ plot_lmm_effects <- function(lmm_results,
           dpi    = 300,
           bg     = "white"
         )
-        cat("    →", fname, "\n")
+        cat("    ->", fname, "\n")
       }
     }
   }
 }
 
 # ----------------------------------------------------------------------------
-# plot_gls_spatial — VERSION CORRIGÉE
-# Modifie uniquement la section scatter ; forest plot et diagnostic inchangés
-# Ajoute le paramètre `df` pour la reconstruction des données
+# plot_gls_spatial
+# Only the scatter section differs; forest plot and diagnostic unchanged
+# Adds the `df` parameter for data reconstruction
 # ----------------------------------------------------------------------------
 
 plot_gls_spatial <- function(gls_results,
                              gls_summary,
-                             df,                 # ← NOUVEAU paramètre
+                             df,                 # new parameter
                              species_pal = NULL,
                              export_dir  = NULL,
                              alpha       = 0.05,
                              ont_col     = "ont") {
   
-  if (!requireNamespace("ggplot2",   quietly = TRUE)) stop("ggplot2 requis")
-  if (!requireNamespace("patchwork", quietly = TRUE)) stop("patchwork requis")
+  if (!requireNamespace("ggplot2",   quietly = TRUE)) stop("ggplot2 required")
+  if (!requireNamespace("patchwork", quietly = TRUE)) stop("patchwork required")
   
   if (is.null(species_pal)) {
     sp_all      <- unique(gls_summary$species)
@@ -2101,13 +1613,13 @@ plot_gls_spatial <- function(gls_results,
     maximum_strain       = "εmax (%)",
     young_modulus             = "Ey (MPa)",
     density                   = "ρ (kg·m⁻³)",
-    specific_modulus          = "E' (MPa·m³·kg⁻¹)"  # ← ajout
+    specific_modulus          = "E' (MPa·m³·kg⁻¹)"
   )
   
   responses_present <- unique(gls_summary$response)
   
-  # ── 1. FOREST PLOT (inchangé, mais ajout colonne warning_r2) ─────────────
-  cat("  → Forest plots β_distance ...\n")
+  # ── 1. FOREST PLOT (adds a warning_r2 column) ────────────────────────────
+  cat("  -> Forest plots β_distance ...\n")
   
   df_forest <- gls_summary |>
     dplyr::mutate(
@@ -2157,7 +1669,7 @@ plot_gls_spatial <- function(gls_results,
         ggplot2::aes(x = ci_low - 0.02, label = "!"),
         hjust = 1, size = 3.5, colour = "firebrick", fontface = "bold"
       ) +
-      # ← CORRECTION : annotation R² approximatif sur le forest plot
+      # Approximate-R² annotation on the forest plot
       ggplot2::geom_text(
         data = df_r |> dplyr::filter(!r2_decomp_reliable),
         ggplot2::aes(x = ci_low - 0.02, label = "~R²"),
@@ -2165,7 +1677,7 @@ plot_gls_spatial <- function(gls_results,
         vjust = -0.8
       ) +
       ggplot2::scale_shape_manual(
-        name   = "Structure cor.",
+        name   = "Cor. structure",
         values = c(none = 21, Exp = 22, Gaus = 23, Spher = 24)
       ) +
       ggplot2::scale_size_manual(
@@ -2173,14 +1685,14 @@ plot_gls_spatial <- function(gls_results,
         values = c("FALSE" = 2.5, "TRUE" = 4)
       ) +
       ggplot2::scale_colour_manual(values = species_pal, guide = "none") +
-      ggplot2::scale_fill_manual(values = species_pal, name = "Espèce") +
+      ggplot2::scale_fill_manual(values = species_pal, name = "Species") +
       ggplot2::labs(
         title    = resp_lab,
         subtitle = paste0(
-          "β_distance_rd (GLS, contrôlé pour ontogénie) | IC 95 % analytique\n",
-          "★ = signif. après correction Holm  |  ! = SAC résiduelle  |  ~R² = décomposition approximative"
+          "β_distance_rd (GLS, controlled for ontogeny) | 95% analytical CI\n",
+          "★ = signif. after Holm correction  |  ! = residual SAC  |  ~R² = approximate decomposition"
         ),
-        x = "β distance au centre (z-score standardisé)",
+        x = "β distance to centre (standardised z-score)",
         y = NULL
       ) +
       ggplot2::theme_minimal(base_size = 11) +
@@ -2200,17 +1712,17 @@ plot_gls_spatial <- function(gls_results,
         height = max(3, 0.55 * nrow(df_r) + 2.5),
         dpi    = 300, bg = "white"
       )
-      cat("    →", fname, "\n")
+      cat("    ->", fname, "\n")
     }
   }
   
-  # ── 2. SCATTER PLOTS — délégué à .build_scatter_gls (Correction 2) ───────
-  cat("  → Scatter plots trait ~ distance_rd ...\n")
+  # ── 2. SCATTER PLOTS — delegated to .build_scatter_gls ───────────────────
+  cat("  -> Scatter plots trait ~ distance_rd ...\n")
   
   .build_scatter_gls(
     gls_results = gls_results,
     gls_summary = gls_summary,
-    df          = df,           # ← transmission du df brut
+    df          = df,           # pass the raw df
     species_pal = species_pal,
     export_dir  = export_dir,
     alpha       = alpha,
@@ -2218,8 +1730,8 @@ plot_gls_spatial <- function(gls_results,
     ont_col     = ont_col
   )
   
-  # ── 3. DIAGNOSTIC (inchangé) ──────────────────────────────────────────────
-  cat("  → Graphique diagnostic ...\n")
+  # ── 3. DIAGNOSTIC ─────────────────────────────────────────────────────────
+  cat("  -> Diagnostic plot ...\n")
   
   df_diag <- gls_summary |>
     dplyr::mutate(
@@ -2237,12 +1749,12 @@ plot_gls_spatial <- function(gls_results,
       size = 2.8, colour = "white", fontface = "bold"
     ) +
     ggplot2::scale_fill_manual(
-      name   = "Structure\nde corrélation",
+      name   = "Correlation\nstructure",
       values = c(none = "grey60", Exp = "#2166AC",
                  Gaus = "#4DAC26", Spher = "#D01C8B"),
       na.value = "grey85"
     ) +
-    ggplot2::labs(title = "A — Structure de corrélation retenue (AIC)",
+    ggplot2::labs(title = "A — Selected correlation structure (AIC)",
                   x = NULL, y = NULL) +
     ggplot2::theme_minimal(base_size = 10) +
     ggplot2::theme(
@@ -2263,14 +1775,14 @@ plot_gls_spatial <- function(gls_results,
       size = 2.5, colour = "grey15", vjust = -1.2
     ) +
     ggplot2::scale_colour_manual(
-      name   = "SAC résiduelle",
+      name   = "Residual SAC",
       values = c("FALSE" = "steelblue", "TRUE" = "firebrick"),
-      labels = c("Non", "Oui")
+      labels = c("No", "Yes")
     ) +
-    ggplot2::scale_size_continuous(name = "|I de Moran|", range = c(2, 9)) +
+    ggplot2::scale_size_continuous(name = "|Moran's I|", range = c(2, 9)) +
     ggplot2::labs(
-      title    = "B — I de Moran sur résidus normalisés du GLS",
-      subtitle = paste0("Rouge = SAC résiduelle significative (p < ", alpha, ")"),
+      title    = "B — Moran's I on normalised GLS residuals",
+      subtitle = paste0("Red = significant residual SAC (p < ", alpha, ")"),
       x = NULL, y = NULL
     ) +
     ggplot2::theme_minimal(base_size = 10) +
@@ -2282,7 +1794,7 @@ plot_gls_spatial <- function(gls_results,
   
   p_diag <- p_cor / p_moran +
     patchwork::plot_annotation(
-      title = "Diagnostic des modèles GLS spatiaux",
+      title = "Spatial GLS model diagnostics",
       theme = ggplot2::theme(
         plot.title = ggplot2::element_text(face = "bold", size = 13)
       )
@@ -2295,7 +1807,7 @@ plot_gls_spatial <- function(gls_results,
       width  = max(8, 0.9 * length(unique(df_diag$label)) + 3),
       height = 9, dpi = 300, bg = "white"
     )
-    cat("    → diagnostic_gls_cor_moran.png\n")
+    cat("    -> diagnostic_gls_cor_moran.png\n")
   }
   
   invisible(list(forest = NULL, scatter = NULL, diagnostic = p_diag))
@@ -2303,8 +1815,8 @@ plot_gls_spatial <- function(gls_results,
 
 
 # ============================================================================
-# plot_swm_connectivity — visualisation des connexions d'une matrice SWM
-# par espèce × site
+# plot_swm_connectivity — visualises the connections of a SWM matrix
+# per species x site
 # ============================================================================
 
 plot_swm_connectivity <- function(df,
@@ -2327,33 +1839,33 @@ plot_swm_connectivity <- function(df,
     st     <- parsed$site
     
     lw <- swm_list[[key]]
-    if (is.null(lw)) { warning("Matrice manquante pour : ", key); next }
+    if (is.null(lw)) { warning("Missing matrix for: ", key); next }
     
     df_ss <- df |>
       dplyr::filter(species == sp, site == st, !is.na(X_m), !is.na(Y_m))
     if (nrow(df_ss) < 2) next
     
-    # ── Extraction des arêtes ─────────────────────────────────────────────
+    # ── Edge extraction ───────────────────────────────────────────────────
     nb  <- lw$neighbours
     wts <- lw$weights
     
     edges <- do.call(rbind, lapply(seq_along(nb), function(i) {
-      voisins <- nb[[i]]
-      if (length(voisins) == 0 || (length(voisins) == 1 && voisins == 0))
+      neighbours_i <- nb[[i]]
+      if (length(neighbours_i) == 0 || (length(neighbours_i) == 1 && neighbours_i == 0))
         return(NULL)
       data.frame(
         from   = i,
-        to     = voisins,
+        to     = neighbours_i,
         weight = wts[[i]],
         x_from = df_ss$X_m[i],
         y_from = df_ss$Y_m[i],
-        x_to   = df_ss$X_m[voisins],
-        y_to   = df_ss$Y_m[voisins]
+        x_to   = df_ss$X_m[neighbours_i],
+        y_to   = df_ss$Y_m[neighbours_i]
       )
     }))
     
     if (is.null(edges) || nrow(edges) == 0) {
-      warning("Aucune arête pour : ", key); next
+      warning("No edge for: ", key); next
     }
     
     edges <- edges |>
@@ -2381,20 +1893,20 @@ plot_swm_connectivity <- function(df,
     has_topo    <- !is.null(topo_by_site)  &&
       length(topo_by_site[[st]]$layers_path) > 0
     
-    # ── Construction — ordre strict des new_scale ─────────────────────────
+    # ── Build — strict new_scale ordering ─────────────────────────────────
     p <- ggplot2::ggplot()
     
-    # 1. Topo (pas de scale fill/colour mappée)
+    # 1. Topo (no mapped fill/colour scale)
     if (has_topo)
       for (lyr in topo_by_site[[st]]$layers_path) p <- p + lyr
     
-    # 2. Wetland → scale fill DISCRÈTE
+    # 2. Wetland → DISCRETE fill scale
     if (has_wetland) {
       wl <- .add_wetland_layer(wetland_zones[[st]], use_sf = FALSE, order = 5)
       p  <- p + wl$geom + wl$dummy + wl$fill_scale
     }
     
-    # 3. Ring Ditch → new_scale("colour") puis scale colour
+    # 3. Ring Ditch → new_scale("colour") then colour scale
     if (has_rd) {
       p  <- p + ggnewscale::new_scale("colour")
       rd <- .add_rd_enclosure_layers(topo_by_site[[st]]$rd_line_sf,
@@ -2402,8 +1914,8 @@ plot_swm_connectivity <- function(df,
       p  <- p + rd$geom + rd$colour_scale + rd$linetype_scale
     }
     
-    # 4. Arêtes — colour FIXE (sp_col), linewidth mappée
-    #    Pas de scale colour mappée → pas besoin de new_scale("colour") ici
+    # 4. Edges — FIXED colour (sp_col), mapped linewidth
+    #    No mapped colour scale → no new_scale("colour") needed here
     p <- p +
       ggplot2::geom_segment(
         data    = edges,
@@ -2417,15 +1929,15 @@ plot_swm_connectivity <- function(df,
         lineend = "round"
       ) +
       ggplot2::scale_linewidth_continuous(
-        name  = "Poids (w_ij)",
+        name  = "Weight (w_ij)",
         range = c(0.3, 2.5)
       )
     
-    # 5. ✅ new_scale("fill") avant les nœuds — isole le fill wetland (discret)
-    #    du fill degree (continu)
+    # 5. new_scale("fill") before the nodes — isolates the wetland fill (discrete)
+    #    from the degree fill (continuous)
     p <- p + ggnewscale::new_scale("fill")
     
-    # 6. Nœuds — fill CONTINU (degree)
+    # 6. Nodes — CONTINUOUS fill (degree)
     p <- p +
       ggplot2::geom_point(
         data    = degree_df,
@@ -2439,7 +1951,7 @@ plot_swm_connectivity <- function(df,
       ggplot2::scale_fill_gradient(
         low   = "#FFFFCC",
         high  = sp_col,
-        name  = "Degré\n(nb voisins)",
+        name  = "Degree\n(n neighbours)",
         guide = ggplot2::guide_colorbar(
           order     = 1,
           barheight = ggplot2::unit(4, "cm"),
@@ -2456,14 +1968,14 @@ plot_swm_connectivity <- function(df,
         inherit.aes = FALSE
       )
     
-    # 7. Centre MC — new_scale("colour") pour isoler du RD enclosure
+    # 7. MC centre — new_scale("colour") to isolate from the RD enclosure
     if (has_center) {
       p  <- p + ggnewscale::new_scale("colour")
       mc <- .add_rd_center_layers(mc_centers, st, order = 4)
       p  <- p + mc$geom + mc$shape_scale + mc$colour_scale
     }
     
-    # ── Annotations + thème ───────────────────────────────────────────────
+    # ── Annotations + theme ───────────────────────────────────────────────
     n_nodes     <- nrow(degree_df)
     n_edges     <- nrow(edges)
     mean_degree <- round(mean(degree_df$degree), 1)
@@ -2471,9 +1983,9 @@ plot_swm_connectivity <- function(df,
     
     annot <- paste0(
       "n = ", n_nodes,
-      " | arêtes = ", n_edges,
-      " | degré moyen = ", mean_degree,
-      if (isolated > 0) paste0(" | ⚠ isolés = ", isolated) else ""
+      " | edges = ", n_edges,
+      " | mean degree = ", mean_degree,
+      if (isolated > 0) paste0(" | [!] isolated = ", isolated) else ""
     )
     
     p <- p +
@@ -2481,7 +1993,7 @@ plot_swm_connectivity <- function(df,
       ggplot2::labs(
         title    = paste0(
           stringr::str_to_title(sp), "  ·  ", st,
-          "  —  Connectivité ", swm_name
+          "  —  Connectivity ", swm_name
         ),
         subtitle = annot,
         x = "X (m, UTM 22N)",
@@ -2509,20 +2021,20 @@ plot_swm_connectivity <- function(df,
         file.path(export_dir, fname),
         plot = p, width = 8, height = 7, dpi = dpi, bg = "white"
       )
-      cat("✅", fname, "\n")
+      cat("[OK]", fname, "\n")
     }
   }
   
   invisible(plots_out)
 }
 # ============================================================================
-# plot_all_swm_connectivity — wrapper multi-matrices sur plot_swm_connectivity
-# Parcourt toutes les matrices candidates (y compris décroissance exponentielle
-# expdecay_bio / expdecay_auto) et produit une carte de connectivité par
-# matrice × combinaison espèce/site, rangée dans un sous-dossier par matrice.
-# Retourne aussi un tableau comparatif (n arêtes, degré moyen, % isolés) —
-# utile pour justifier visuellement le choix de SWM en complément du vote
-# statistique (swm_mem_summary).
+# plot_all_swm_connectivity — multi-matrix wrapper over plot_swm_connectivity
+# Iterates over all candidate matrices (including exponential decay
+# expdecay_bio / expdecay_auto) and produces one connectivity map per
+# matrix x species/site combination, stored in a per-matrix sub-folder.
+# Also returns a comparison table (n edges, mean degree, % isolated) —
+# useful to visually justify the SWM choice alongside the statistical
+# vote (swm_mem_summary).
 # ============================================================================
 
 plot_all_swm_connectivity <- function(df,
@@ -2540,7 +2052,7 @@ plot_all_swm_connectivity <- function(df,
   
   for (swm_name in names(swm_candidates)) {
     
-    cat("\n--- Connectivité :", swm_name, "---\n")
+    cat("\n--- Connectivity:", swm_name, "---\n")
     
     export_sub <- if (!is.null(export_dir)) file.path(export_dir, swm_name) else NULL
     
@@ -2586,7 +2098,7 @@ plot_all_swm_connectivity <- function(df,
     write.csv(connectivity_summary,
               file.path(export_dir, "swm_connectivity_summary.csv"),
               row.names = FALSE)
-    cat("\u2705 swm_connectivity_summary.csv exporté\n")
+    cat("[OK] swm_connectivity_summary.csv exported\n")
   }
   
   invisible(list(plots = all_plots, summary = connectivity_summary))
@@ -2602,23 +2114,23 @@ plot_ont_mechanical_maps <- function(df,
                                      wetland_zones       = NULL,
                                      facet_site          = TRUE,
                                      pt_size             = 5,
-                                     pt_size_range       = c(2, 14),   # ← NOUVEAU : range si size_var fourni
-                                     size_var            = NULL,        # ← NOUVEAU : colonne ontogénique (ex: "ont")
+                                     pt_size_range       = c(2, 14),   # range if size_var is supplied
+                                     size_var            = NULL,        # ontogenetic column (e.g. "ont")
                                      show_species_border = FALSE,
                                      export_dir          = NULL,
                                      dpi                 = 600) {
   
   if (!requireNamespace("patchwork", quietly = TRUE))
-    stop("patchwork requis")
+    stop("patchwork required")
   
   plots_out <- list()
   
-  # Plage globale de size_var (calculée une fois sur tout df, pour cohérence entre sites)
+  # Global range of size_var (computed once over all df, for cross-site consistency)
   size_range_global <- if (!is.null(size_var) && size_var %in% names(df))
     range(df[[size_var]], na.rm = TRUE) else NULL
   
   for (resp in responses) {
-    if (!resp %in% names(df)) { warning("Variable absente : ", resp); next }
+    if (!resp %in% names(df)) { warning("Variable missing: ", resp); next }
     
     resp_label <- RESPONSE_LABELS_LONG[resp]
     
@@ -2628,7 +2140,7 @@ plot_ont_mechanical_maps <- function(df,
     
     if (nrow(df_resp) == 0) next
     
-    # Si size_var fourni : calculer pt_size dans le dataframe
+    # If size_var supplied: compute pt_size in the data frame
     if (!is.null(size_var) && size_var %in% names(df_resp)) {
       df_resp <- df_resp |>
         dplyr::mutate(
@@ -2651,7 +2163,7 @@ plot_ont_mechanical_maps <- function(df,
     
     sites_present <- sort(unique(df_resp$site))
     
-    # ── panneau par site ──────────────────────────────────────────────────
+    # ── one panel per site ────────────────────────────────────────────────
     .raw_map_site_panel <- function(df_site, st) {
       
       has_wetland <- !is.null(wetland_zones) && !is.null(wetland_zones[[st]])
@@ -2681,10 +2193,10 @@ plot_ont_mechanical_maps <- function(df,
         p  <- p + rd$geom + rd$colour_scale + rd$linetype_scale
       }
       
-      # Nouvelle fill scale pour les points
+      # New fill scale for the points
       p <- p + ggnewscale::new_scale("fill")
       
-      # Points — size = pt_size_mapped (fixe ou ontogénique, déjà calculé)
+      # Points — size = pt_size_mapped (fixed or ontogenetic, already computed)
       if (show_species_border) {
         p <- p + ggplot2::geom_point(
           data    = df_site,
@@ -2706,7 +2218,7 @@ plot_ont_mechanical_maps <- function(df,
         )
       }
       
-      # Scale fill gradient (identique à l'original)
+      # Fill gradient scale (identical to the original)
       p <- p + ggplot2::scale_fill_gradientn(
         colours = c("#2C7BB6", "#ABD9E9", "#FFFFBF", "#FDAE61", "#D7191C"),
         values  = scales::rescale(
@@ -2726,21 +2238,21 @@ plot_ont_mechanical_maps <- function(df,
         )
       )
       
-      # Scale size — légende propre avec breaks ronds sur valeurs brutes de ont
+      # Size scale — clean legend with round breaks on raw ont values
       if (!is.null(size_var) && size_var %in% names(df_site)) {
         
-        # Breaks ronds dans la plage globale — 3 valeurs
+        # Round breaks across the global range — 3 values
         raw_min   <- size_range_global[1]
         raw_max   <- size_range_global[2]
         raw_mid   <- mean(size_range_global)
         
-        # Arrondi à l'entier le plus proche (ou à 5 si grande plage)
+        # Round to the nearest integer (or to 5 for a large range)
         magnitude <- 10 ^ floor(log10(raw_max - raw_min + 1e-9))
         step      <- max(1, round((raw_max - raw_min) / 2 / magnitude) * magnitude)
         b_low     <- round(raw_min / step) * step
         b_high    <- round(raw_max / step) * step
         b_mid     <- round(raw_mid / step) * step
-        # S'assurer que les 3 breaks sont distincts et dans la plage
+        # Ensure the 3 breaks are distinct and within the range
         ont_breaks <- unique(c(b_low, b_mid, b_high))
         ont_breaks <- ont_breaks[ont_breaks >= raw_min & ont_breaks <= raw_max]
         if (length(ont_breaks) < 2)
@@ -2761,7 +2273,7 @@ plot_ont_mechanical_maps <- function(df,
               shape     = 21,
               alpha     = 1,
               stroke    = 0.4,
-              linetype  = 0,      # ← supprime les lignes parasites
+              linetype  = 0,      # removes stray lines
               linewidth = 0
             )
           )
@@ -2795,7 +2307,7 @@ plot_ont_mechanical_maps <- function(df,
       
       return(p)
     }
-    # ── fin .raw_map_site_panel ───────────────────────────────────────────
+    # ── end .raw_map_site_panel ───────────────────────────────────────────
     
     panel_list <- list()
     
@@ -2814,7 +2326,7 @@ plot_ont_mechanical_maps <- function(df,
         title    = resp_label,
         subtitle = paste0(
           "Raw mechanical data map \u2014 Blue (Low) \u2192 Red (High)",
-          if (!is.null(size_var)) paste0(" | Taille \u221d ", size_var) else "",
+          if (!is.null(size_var)) paste0(" | Size \u221d ", size_var) else "",
           if (show_species_border) " | Border = species" else ""
         ),
         theme = ggplot2::theme(
@@ -2838,7 +2350,7 @@ plot_ont_mechanical_maps <- function(df,
         dpi    = dpi,
         bg     = "white"
       )
-      cat("\u2705 Carte brute sauvegard\u00e9e : raw_map_", resp, ".png\n", sep = "")
+      cat("[OK] Raw map saved: raw_map_", resp, ".png\n", sep = "")
     }
     
     print(fig)
@@ -2852,7 +2364,7 @@ plot_r2_decomposition <- function(disentangling_results,
                                   export_dir  = NULL,
                                   dpi         = 300) {
   
-  # Extraire les parts de variance depuis les résultats
+  # Extract the variance shares from the results
   rows <- lapply(names(disentangling_results), function(k) {
     r <- disentangling_results[[k]]
     data.frame(
@@ -2862,8 +2374,8 @@ plot_r2_decomposition <- function(disentangling_results,
       response       = r$response,
       r2_dist_unique = max(0, r$r2_dist_unique, na.rm = TRUE),
       r2_ont_unique  = max(0, r$r2_ont_unique,  na.rm = TRUE),
-      # Shared peut être négatif (suppression) — on le clip à 0 pour
-      # l'empilement, et on le signale par une annotation
+      # Shared can be negative (suppression) — clipped to 0 for
+      # stacking, and flagged with an annotation
       r2_shared      = max(0, r$r2_shared,       na.rm = TRUE),
       r2_shared_raw  = r$r2_shared,
       r2_full        = r$r2_full,
@@ -2883,19 +2395,19 @@ plot_r2_decomposition <- function(disentangling_results,
                                     "r2_shared",
                                     "r2_ont_unique"),
                          labels = c("Distance unique",
-                                    "Partagée",
-                                    "Ontogénie unique")),
+                                    "Shared",
+                                    "Ontogeny unique")),
       response  = dplyr::recode(response, !!!RESPONSE_LABELS),
       label     = paste0(species, "\n@", site)
     )
   
   comp_pal <- c(
     "Distance unique"  = "#534AB7",
-    "Partagée"         = "#FFD84D",
-    "Ontogénie unique" = "#3CB371"
+    "Shared"           = "#FFD84D",
+    "Ontogeny unique" = "#3CB371"
   )
   
-  # Un graphique par variable réponse
+  # One plot per response variable
   plots_out <- list()
   
   for (resp_short in unique(df_r2$response)) {
@@ -2903,7 +2415,7 @@ plot_r2_decomposition <- function(disentangling_results,
     df_plot <- df_r2 |> dplyr::filter(response == resp_short)
     if (nrow(df_plot) == 0) next
     
-    # Annoter les cas de suppression (r2_shared_raw < 0)
+    # Annotate suppression cases (r2_shared_raw < 0)
     df_annot <- df_plot |>
       dplyr::distinct(key, label, r2_full, r2_shared_raw) |>
       dplyr::filter(r2_shared_raw < -0.005) |>
@@ -2918,7 +2430,7 @@ plot_r2_decomposition <- function(disentangling_results,
         colour   = "white",
         linewidth = 0.3
       ) +
-      # R²_full en point au dessus de la barre
+      # R²_full as a point above the bar
       ggplot2::geom_point(
         data = df_plot |>
           dplyr::distinct(label, r2_full, key),
@@ -2930,7 +2442,7 @@ plot_r2_decomposition <- function(disentangling_results,
         size   = 2.5,
         stroke = 0.8
       ) +
-      # Annotation suppression
+      # Suppression annotation
       {if (nrow(df_annot) > 0)
         ggplot2::geom_text(
           data    = df_annot,
@@ -2944,15 +2456,15 @@ plot_r2_decomposition <- function(disentangling_results,
       } +
       ggplot2::scale_fill_manual(
         values = comp_pal,
-        name   = "Composante R²"
+        name   = "R² component"
       ) +
       ggplot2::facet_wrap(~ species, scales = "free_x", nrow = 1) +
       ggplot2::labs(
-        title    = paste0("Décomposition R² — ", resp_short),
+        title    = paste0("R² decomposition — ", resp_short),
         subtitle = paste0(
-          "Violet = part unique de la distance spatiale  |  ",
-          "Vert = part unique de l'ontogénie  |  ",
-          "Jaune = variance partagée  |  ○ = R²_full"
+          "Purple = spatial-distance unique share  |  ",
+          "Green = ontogeny unique share  |  ",
+          "Yellow = shared variance  |  ○ = R²_full"
         ),
         x = NULL,
         y = "R²"
@@ -2983,7 +2495,7 @@ plot_r2_decomposition <- function(disentangling_results,
         dpi    = dpi,
         bg     = "white"
       )
-      cat("✅ R² decomposition :", fname, "\n")
+      cat("[OK] R² decomposition:", fname, "\n")
     }
     
     print(p)
@@ -2993,217 +2505,18 @@ plot_r2_decomposition <- function(disentangling_results,
 }
 
 # ============================================================================
-# plot_spatial_gradient_gls
-# Visualise predicted mechanical property values along a distance gradient
-# from ring-ditch centre to surrounding forest, based on GLS beta coefficients.
-# One line per mechanical property, coloured and styled to distinguish sig. results.
-# ============================================================================
-
-plot_spatial_gradient_gls <- function(gls_summary,
-                                      species_filter = "sciophilum",
-                                      site_filter    = "MC87",
-                                      dist_range     = c(0, 1000),
-                                      n_points       = 100,
-                                      alpha          = 0.05,
-                                      export_path    = NULL,
-                                      dpi            = 600) {
-  
-  resp_labels <- c(
-    "ultimate_tensile_strength" = "UTS",
-    "maximum_strain"       = "Max. deformation",
-    "young_modulus"             = "Young's modulus",
-    "density"                   = "Density",
-    "specific_modulus"          = "Specific modulus"  # ← ajout
-  )
-  
-  prop_styles <- data.frame(
-    response  = c("density", "young_modulus", "ultimate_tensile_strength",
-                  "maximum_strain", "specific_modulus"),
-    color     = c("#534AB7", "#1D9E75", "#D85A30", "#B4B2A9", "#E69F00"),
-    linetype  = c("solid",   "dashed",  "dotted",  "dashed",  "dotdash"),
-    linewidth = c(0.9,        0.9,       0.9,       0.6,       0.9),
-    stringsAsFactors = FALSE
-  )
-  
-  # Filtrer sur espèce × site
-  df_mod <- gls_summary |>
-    dplyr::filter(species == species_filter, site == site_filter) |>
-    dplyr::mutate(
-      resp_label = dplyr::recode(response, !!!resp_labels),
-      signif     = p_perm < alpha,
-      sig_label  = dplyr::case_when(
-        p_perm < 0.001 ~ "p < 0.001",
-        p_perm < 0.01  ~ paste0("p = ", round(p_perm, 3)),
-        p_perm < 0.05  ~ paste0("p = ", round(p_perm, 3)),
-        TRUE           ~ "n.s."
-      ),
-      label_full = dplyr::if_else(
-        signif,
-        paste0(resp_label, " (", sig_label, " ★)"),
-        paste0(resp_label, " (", sig_label, ")")
-      )
-    ) |>
-    dplyr::left_join(prop_styles, by = "response")
-  
-  if (nrow(df_mod) == 0) {
-    warning("Aucun résultat GLS pour : ", species_filter, " @ ", site_filter)
-    return(invisible(NULL))
-  }
-  
-  # Grille de distance (standardisée de la même façon que dans run_gls_spatial)
-  # dist_sd estimé à ~289 m (sd d'un transect 0–1000 m uniforme)
-  dist_seq    <- seq(dist_range[1], dist_range[2], length.out = n_points)
-  dist_mean   <- mean(dist_seq)
-  dist_sd     <- sd(dist_seq)
-  dist_z      <- (dist_seq - dist_mean) / dist_sd
-  
-  # Prédictions : valeur = beta_distance * dist_z (ontogénie fixée à sa médiane = 0)
-  pred_list <- lapply(seq_len(nrow(df_mod)), function(i) {
-    data.frame(
-      distance_m  = dist_seq,
-      predicted   = df_mod$beta_distance[i] * dist_z,
-      response    = df_mod$response[i],
-      resp_label  = df_mod$resp_label[i],
-      label_full  = df_mod$label_full[i],
-      signif      = df_mod$signif[i],
-      color       = df_mod$color[i],
-      linetype    = df_mod$linetype[i],
-      linewidth   = df_mod$linewidth[i]
-    )
-  })
-  
-  df_pred <- dplyr::bind_rows(pred_list) |>
-    dplyr::mutate(
-      label_full = factor(label_full, levels = unique(label_full))
-    )
-  
-  # Ordre pour la légende : significatifs en premier
-  sig_labels  <- df_pred |> dplyr::filter(signif)  |> dplyr::pull(label_full) |> unique() |> as.character()
-  ns_labels   <- df_pred |> dplyr::filter(!signif) |> dplyr::pull(label_full) |> unique() |> as.character()
-  legend_order <- c(sig_labels, ns_labels)
-  
-  df_pred$label_full <- factor(df_pred$label_full, levels = legend_order)
-  
-  color_map    <- setNames(df_pred$color,     as.character(df_pred$label_full))
-  linetype_map <- setNames(df_pred$linetype,  as.character(df_pred$label_full))
-  linewidth_map<- setNames(df_pred$linewidth, as.character(df_pred$label_full))
-  color_map    <- color_map[!duplicated(names(color_map))]
-  linetype_map <- linetype_map[!duplicated(names(linetype_map))]
-  linewidth_map<- linewidth_map[!duplicated(names(linewidth_map))]
-  
-  p <- ggplot2::ggplot(
-    df_pred,
-    ggplot2::aes(
-      x         = distance_m,
-      y         = predicted,
-      colour    = label_full,
-      linetype  = label_full,
-      linewidth = label_full
-    )
-  ) +
-    # Zone ring-ditch (fond léger)
-    ggplot2::annotate(
-      "rect",
-      xmin = dist_range[1], xmax = 150,
-      ymin = -Inf, ymax = Inf,
-      fill = "#534AB7", alpha = 0.05
-    ) +
-    ggplot2::annotate(
-      "text",
-      x = 75, y = Inf,
-      label = "Ring-ditch\nzone",
-      vjust = 1.3, hjust = 0.5,
-      size = 2.8, colour = "#534AB7",
-      fontface = "italic"
-    ) +
-    # Ligne zéro
-    ggplot2::geom_hline(
-      yintercept = 0,
-      linetype   = "dashed",
-      colour     = "grey70",
-      linewidth  = 0.4
-    ) +
-    # Courbes prédites
-    ggplot2::geom_line() +
-    # Annotation "Surrounding forest"
-    ggplot2::annotate(
-      "text",
-      x = 950, y = Inf,
-      label = "Surrounding\nforest",
-      vjust = 1.3, hjust = 0.5,
-      size = 2.8, colour = "grey50",
-      fontface = "italic"
-    ) +
-    ggplot2::scale_colour_manual(
-      values = color_map,
-      name   = "Mechanical property",
-      guide  = ggplot2::guide_legend(
-        override.aes = list(linewidth = 1)
-      )
-    ) +
-    ggplot2::scale_linetype_manual(
-      values = linetype_map,
-      name   = "Mechanical property"
-    ) +
-    ggplot2::scale_linewidth_manual(
-      values = linewidth_map,
-      name   = "Mechanical property"
-    ) +
-    ggplot2::scale_x_continuous(
-      breaks = seq(0, 1000, by = 200),
-      labels = paste0(seq(0, 1000, by = 200), " m"),
-      expand = c(0.01, 0)
-    ) +
-    ggplot2::labs(
-      title    = bquote(italic("Astrocaryum sciophilum") ~ "\u00b7" ~ .(site_filter)),
-      subtitle = paste0(
-        "Predicted mechanical values along the transect (GLS spatial model)\n",
-        "trait \u223c distance + ontogeny \u2014 ontogeny fixed at median \u2014 all variables z-scored"
-      ),
-      x = "Distance from ring-ditch centre (m)",
-      y = "Predicted value (z-score)"
-    ) +
-    ggplot2::theme_bw(base_size = 12) +
-    ggplot2::theme(
-      plot.title       = ggplot2::element_text(face = "bold", size = 13, hjust = 0.5),
-      plot.subtitle    = ggplot2::element_text(size = 9, colour = "grey40", hjust = 0.5),
-      panel.grid.minor = ggplot2::element_blank(),
-      panel.grid.major = ggplot2::element_line(colour = "grey92", linewidth = 0.3),
-      legend.position  = "right",
-      legend.title     = ggplot2::element_text(face = "bold", size = 10),
-      legend.text      = ggplot2::element_text(size = 9),
-      legend.key       = ggplot2::element_rect(fill = "white", colour = NA),
-      axis.title       = ggplot2::element_text(face = "bold", size = 10)
-    )
-  
-  if (!is.null(export_path)) {
-    ggplot2::ggsave(
-      export_path,
-      plot   = p,
-      width  = 8,
-      height = 5.5,
-      dpi    = dpi,
-      bg     = "white"
-    )
-    cat("\u2705 Spatial gradient plot saved:", export_path, "\n")
-  }
-  
-  invisible(p)
-}
-
-# ============================================================================
 # plot_mem_selection_summary
-# Panel A : nb de MEM retenus par combinaison (barres, triées, colorées par
-#           matrice gagnante, contour rouge = significatif)
-# Panel B : vote global — fréquence à laquelle chaque matrice est "best_swm"
-#           parmi les combinaisons significatives, avec R²adj moyen associé
+# Panel A: number of selected MEMs per combination (bars, sorted, coloured by
+#           winning matrix, red outline = significant)
+# Panel B: global vote — how often each matrix is "best_swm"
+#           among significant combinations, with the associated mean R²adj
 # ============================================================================
 
 plot_mem_selection_summary <- function(swm_mem_summary,
                                        export_dir = NULL,
                                        dpi        = 300) {
   
-  # ── Panel A : n_mem par combinaison ──────────────────────────────────
+  # ── Panel A: n_mem per combination ───────────────────────────────────
   df_a <- swm_mem_summary |>
     dplyr::filter(!is.na(n_mem_best)) |>
     dplyr::mutate(
@@ -3228,12 +2541,12 @@ plot_mem_selection_summary <- function(swm_mem_summary,
       values = c("TRUE" = "firebrick", "FALSE" = "grey70"),
       guide  = "none"
     ) +
-    ggplot2::scale_fill_brewer(palette = "Set2", name = "SWM retenue") +
+    ggplot2::scale_fill_brewer(palette = "Set2", name = "Selected SWM") +
     ggplot2::coord_flip(clip = "off") +
     ggplot2::labs(
-      title    = "Nombre de MEM significatifs retenus par mod\u00e8le",
-      subtitle = "Contour rouge = structure spatiale significative (\u0160id\u00e1k + forward.sel) | \u00e9tiquette = R\u00b2adj cumul\u00e9",
-      x = NULL, y = "Nombre de MEM retenus (forward.sel)"
+      title    = "Number of significant MEMs selected per model",
+      subtitle = "Red outline = significant spatial structure (Sidak + forward.sel) | label = cumulative R²adj",
+      x = NULL, y = "Number of selected MEMs (forward.sel)"
     ) +
     ggplot2::theme_minimal(base_size = 10) +
     ggplot2::theme(
@@ -3242,7 +2555,7 @@ plot_mem_selection_summary <- function(swm_mem_summary,
       panel.grid.major.y = ggplot2::element_blank()
     )
   
-  # ── Panel B : vote global des matrices ───────────────────────────────
+  # ── Panel B: global matrix vote ──────────────────────────────────────
   vote_df <- swm_mem_summary |>
     dplyr::filter(overall_significant) |>
     dplyr::count(best_swm, name = "n") |>
@@ -3258,14 +2571,14 @@ plot_mem_selection_summary <- function(swm_mem_summary,
   p_b <- ggplot2::ggplot(vote_df, ggplot2::aes(x = reorder(best_swm, n), y = n, fill = best_swm)) +
     ggplot2::geom_col(show.legend = FALSE) +
     ggplot2::geom_text(
-      ggplot2::aes(label = paste0(n, " (", pct, "%)\nR\u00b2adj moy=", round(r2_mean, 2))),
+      ggplot2::aes(label = paste0(n, " (", pct, "%)\nmean R²adj=", round(r2_mean, 2))),
       hjust = -0.05, size = 2.8
     ) +
     ggplot2::scale_fill_brewer(palette = "Set2") +
     ggplot2::coord_flip(clip = "off") +
     ggplot2::labs(
-      title = "Matrice de pond\u00e9ration retenue \u2014 vote parmi les combinaisons significatives",
-      x = NULL, y = "Nombre de combinaisons esp\u00e8ce \u00d7 site \u00d7 trait"
+      title = "Selected weight matrix — vote among significant combinations",
+      x = NULL, y = "Number of species x site x trait combinations"
     ) +
     ggplot2::theme_minimal(base_size = 10) +
     ggplot2::theme(
@@ -3275,7 +2588,7 @@ plot_mem_selection_summary <- function(swm_mem_summary,
   
   fig <- patchwork::wrap_plots(p_a, p_b, ncol = 1, heights = c(3, 1.4)) +
     patchwork::plot_annotation(
-      title = "S\u00e9lection SWM / MEM (Bauman et al. 2018)",
+      title = "SWM / MEM selection (Bauman et al. 2018)",
       theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13))
     )
   
@@ -3286,7 +2599,7 @@ plot_mem_selection_summary <- function(swm_mem_summary,
       plot = fig, width = 11, height = max(6, 0.35 * nrow(df_a) + 3),
       dpi = dpi, bg = "white"
     )
-    cat("\u2705 mem_selection_summary.png export\u00e9\n")
+    cat("[OK] mem_selection_summary.png exported\n")
   }
   
   invisible(list(panel_A = p_a, panel_B = p_b, combined = fig))
