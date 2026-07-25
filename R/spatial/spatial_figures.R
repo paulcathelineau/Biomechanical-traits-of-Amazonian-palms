@@ -1061,6 +1061,18 @@ plot_raw_mechanical_maps <- function(df,
 # ============================================================================
 # GETIS-ORD Z(Gi)
 # ============================================================================
+# Display labels for the 7 Getis-Ord classes, shared by the Gi and Gi* maps.
+# Keys MUST match the class levels produced by run_getis_ord() / gi_pal.
+.GI_CLASS_LABELS <- c(
+  "Hotspot (p = 0.001)"  = "Hot spot (p < 0.001)",
+  "Hotspot (p = 0.01)"   = "Hot spot (p < 0.01)",
+  "Hotspot (p = 0.05)"   = "Hot spot (p < 0.05)",
+  "N.s"                  = "Not significant",
+  "Coldspot (p = 0.05)"  = "Cold spot (p < 0.05)",
+  "Coldspot (p = 0.01)"  = "Cold spot (p < 0.01)",
+  "Coldspot (p = 0.001)" = "Cold spot (p < 0.001)"
+)
+
 plot_getis_map_gi_only <- function(getis_df,
                                    species_key,
                                    site_key,
@@ -1125,11 +1137,15 @@ plot_getis_map_gi_only <- function(getis_df,
       shape = 21, colour = "grey30", stroke = 0.5, alpha = 0.92
     ) +
     ggplot2::scale_fill_manual(
-      values = gi_pal, drop = FALSE, na.value = "grey85",
-      name   = "Gi",
+      values = gi_pal,
+      limits = names(gi_pal),          # always show the full 7-class legend
+      breaks = names(gi_pal),
+      labels = .GI_CLASS_LABELS,
+      drop   = FALSE, na.value = "grey85",
+      name   = "Getis-Ord Gi",
       guide  = ggplot2::guide_legend(
         order        = 1,
-        override.aes = list(size = 5, shape = 22, colour = NA)
+        override.aes = list(size = 5.5, shape = 22, colour = "grey30", stroke = 0.4)
       )
     ) +
     ggplot2::scale_size_identity()
@@ -1262,12 +1278,15 @@ plot_getis_map_gistar_only <- function(getis_df,
     ) +
     ggplot2::scale_fill_manual(
       values   = gi_pal,
+      limits   = names(gi_pal),        # always show the full 7-class legend
+      breaks   = names(gi_pal),
+      labels   = .GI_CLASS_LABELS,
       drop     = FALSE,
       na.value = "grey85",
-      name     = "Gi\u2605",
+      name     = "Getis-Ord Gi\u2605",
       guide    = ggplot2::guide_legend(
         order        = 1,
-        override.aes = list(size = 5, shape = 22, colour = NA)
+        override.aes = list(size = 5.5, shape = 22, colour = "grey30", stroke = 0.4)
       )
     ) +
     ggplot2::scale_size_identity()
