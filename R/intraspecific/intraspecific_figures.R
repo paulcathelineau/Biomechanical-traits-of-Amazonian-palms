@@ -1,125 +1,295 @@
-# intraspecific_figures.R ---------------------------------------------------------------
+# ============================================================================
+# intraspecific_figures.R
+# ----------------------------------------------------------------------------
+# ROLE   : Post-hoc contrasts and model figures for the intraspecific analysis.
+#          Library sourced by main_intraspecific.R (PARTS 4 and 5).
+# PROVIDES
+#   run_cld_contrasts()       adjusted means + Tukey CLD + pairwise contrasts
+#                              + per-site min/max summary (writes 3 CSVs)
+#   format_contrasts_table()  tidy/format the contrast table
+#   make_gt_contrast_table()  render the contrast table as a gt PNG
+#   plot_boxplots_site()      per-site boxplots (species with best model "site")
+#   plot_ontogeny()           ontogeny-model fits (single slope)
+#   plot_full()               full-model fits (site + ontogeny, parallel slopes)
+#
+# NOTES
+#   Models are fitted on response_model (e.g. "log_density"); display is on the
+#   raw scale. emmeans back-transforms automatically for log responses; for
+#   ggpredict() the back-transformation (exp) is applied manually because it
+#   does not know that "log_density" is log("density").
+# REQUIRES : ggplot2, emmeans, multcomp, gt, ggeffects, cowplot, tidyr, dplyr,
+#            readr, tibble, scales.
+# ============================================================================
 
 # ----------------------------------------------------------------------
-# 7 : CLD + CONTRASTS
+# 1 : Adjusted means (CLD) + pairwise contrasts + min/max summary
 # ----------------------------------------------------------------------
-run_cld_contrasts <- function(df_all_species, responses, results, add_ont, species_labels, diag_model_dir) {
-  
-  cld_all <- list()
+run_cld_contrasts <- function(df_all_species, responses, results,
+                              species_labels, diag_model_dir, diag_list) {
+
+  cld_all      <- list()
   contrast_all <- list()
-  
+  minmax_all   <- list()
+
+  # The transformations used here are pre-computed log_<trait> columns. Because
+  # the formula contains log_density directly (not log(density)), emmeans cannot
+  # detect the transformation automatically, so the back-transformation is done
+  # explicitly below.
+  is_log_response <- function(varname, resp_model) {
+    !identical(varname, resp_model) && grepl("^log_", resp_model)
+  }
+
   for (varname in responses) {
-    
-    df_var <- df_all_species %>%
-      filter(!is.na(.data[[varname]]))
-    
-    if (nrow(df_var) == 0) next
-    
-    for (sp_code in unique(df_var$species)) {
-      
-      # Données pour cette espèce
-      df_sp_raw <- df_var %>% filter(species == sp_code)
-      
-      df_sp <- add_ont(df_sp_raw, sp_code) %>%
-        filter(!is.na(.data[[varname]]), !is.na(ont))
-      
+
+    for (sp_code in names(diag_list)) {
+
+      diag_entry <- diag_list[[sp_code]][[varname]]
+      if (is.null(diag_entry)) next
+
+      df_sp      <- diag_entry$df_clean
+      resp_model <- diag_entry$response_model
+
       if (nrow(df_sp) < 10) next
-      
-      # Meilleur modèle AICc
+
       res_row <- results %>%
-        filter(species == sp_code, variable == varname)
-      
+        dplyr::filter(species == sp_code, variable == varname)
+
       if (nrow(res_row) == 0) next
-      
+
       best_mod <- res_row$best_AICc_model[1]
       p_global <- res_row$p_model_best[1]
-      
-      # Post hoc uniquement si effet site
-      if (!(best_mod %in% c("site", "both", "full"))) next
-      
-      # Formule REML
+
+      if (!(best_mod %in% c("site", "full"))) next
+
       f_use <- switch(
         best_mod,
-        site = as.formula(paste0(varname, " ~ site + (1|base_id)")),
-        full = as.formula(paste0(varname, " ~ site + ont + (1|base_id)"))
+        site = stats::as.formula(paste0(resp_model, " ~ site + (1|base_id)")),
+        full = stats::as.formula(paste0(resp_model, " ~ site + ont + (1|base_id)"))
       )
-      
-      # Fit modèle
-      m <- tryCatch(lmer(f_use, df_sp, REML = TRUE), error = function(e) NULL)
+
+      m <- tryCatch(
+        lme4::lmer(f_use, data = df_sp, REML = TRUE),
+        error = function(e) NULL
+      )
       if (is.null(m)) {
-        message("Échec du modèle pour l'espèce ", sp_code, " et la variable ", varname)
+        message("Model failed for species ", sp_code, " and variable ", varname)
         next
       }
-      
-      # EMMeans
-      em <- tryCatch(emmeans(m, ~ site), error = function(e) NULL)
-      if (is.null(em)) {
-        message("Échec du modèle pour l'espèce ", sp_code, " et la variable ", varname)
+
+      # Always compute the EMMs on the scale actually modelled.
+      em_link <- tryCatch(
+        emmeans::emmeans(m, ~ site),
+        error = function(e) NULL
+      )
+      if (is.null(em_link)) {
+        message("emmeans failed for species ", sp_code, " and variable ", varname)
         next
       }
-      
-      # -----------------------------
-      # CLD
-      # -----------------------------
-      cld_df <- as.data.frame(cld(em, Letters = letters))
-      cld_df$.group <- gsub(" ", "", cld_df$.group)
-      cld_df$species_code <- sp_code
-      cld_df$variable     <- varname
-      cld_df$p_global_LRT <- p_global
-      cld_df$best_model   <- best_mod
-      cat("cld_df : ", paste(names(cld_df), collapse = ", "), "\n")
-      
+
+      log_transformed <- is_log_response(varname, resp_model)
+
+      # ------------------------------------------------------------------
+      # 1) ADJUSTED MEANS + CLD
+      # ------------------------------------------------------------------
+      em_link_df <- as.data.frame(
+        summary(em_link, infer = c(TRUE, TRUE))
+      )
+
+      cld_letters <- as.data.frame(
+        multcomp::cld(em_link, Letters = letters, adjust = "tukey")
+      ) %>%
+        dplyr::select(site, .group)
+
+      cld_df <- em_link_df %>%
+        dplyr::left_join(cld_letters, by = "site") %>%
+        dplyr::mutate(.group = gsub(" ", "", .group))
+
+      # Keep both the model scale and the original scale explicitly.
+      cld_df <- cld_df %>%
+        dplyr::rename(
+          emmean_model = emmean,
+          SE_model     = SE,
+          lower_model  = lower.CL,
+          upper_model  = upper.CL
+        ) %>%
+        dplyr::mutate(
+          adjusted_mean = if (log_transformed) exp(emmean_model) else emmean_model,
+          adjusted_SE   = if (log_transformed) exp(emmean_model) * SE_model else SE_model,
+          lower_response = if (log_transformed) exp(lower_model) else lower_model,
+          upper_response = if (log_transformed) exp(upper_model) else upper_model,
+          species_code   = sp_code,
+          variable       = varname,
+          variable_model = resp_model,
+          transformation = if (log_transformed) "log" else "none",
+          response_scale = "original scale",
+          p_global_LRT    = p_global,
+          best_model      = best_mod
+        )
+
       cld_all[[length(cld_all) + 1]] <- cld_df
-      cat("cld_all : ", paste(names(cld_all), collapse = ", "), "\n")
-      
-      
-      # -----------------------------
-      # CONTRASTS
-      # -----------------------------
-      cont <- contrast(em, method = "pairwise", adjust = "tukey")
-      cont_df <- as.data.frame(cont)
-      
-      cont_df$species_code <- sp_code
-      cont_df$variable     <- varname
-      cont_df$p_global_LRT <- p_global
-      cont_df$best_model   <- best_mod
-      cat("cont_df : ", paste(names(cont_df), collapse = ", "), "\n")
-      
+
+      # ------------------------------------------------------------------
+      # 2) TUKEY CONTRASTS, enriched with both original-scale means
+      # ------------------------------------------------------------------
+      cont_link <- emmeans::contrast(
+        em_link,
+        method = "pairwise",
+        adjust = "tukey"
+      )
+      cont_df <- as.data.frame(summary(cont_link, infer = c(TRUE, TRUE))) %>%
+        tidyr::separate(
+          contrast,
+          into = c("site1", "site2"),
+          sep = " - ",
+          remove = FALSE
+        )
+
+      means_lookup <- cld_df %>%
+        dplyr::select(site, adjusted_mean, adjusted_SE,
+                      lower_response, upper_response)
+
+      cont_df <- cont_df %>%
+        dplyr::left_join(
+          means_lookup %>%
+            dplyr::rename(
+              site1 = site,
+              mean_site1 = adjusted_mean,
+              SE_site1 = adjusted_SE,
+              lower_site1 = lower_response,
+              upper_site1 = upper_response
+            ),
+          by = "site1"
+        ) %>%
+        dplyr::left_join(
+          means_lookup %>%
+            dplyr::rename(
+              site2 = site,
+              mean_site2 = adjusted_mean,
+              SE_site2 = adjusted_SE,
+              lower_site2 = lower_response,
+              upper_site2 = upper_response
+            ),
+          by = "site2"
+        ) %>%
+        dplyr::mutate(
+          # estimate always stays on the model scale:
+          # a difference for a raw response, a log-ratio for a log response.
+          estimate_model = estimate,
+          contrast_response = mean_site1 - mean_site2,
+          ratio_site1_site2 = if (log_transformed) exp(estimate_model) else NA_real_,
+          percent_site1_vs_site2 = if (log_transformed) {
+            100 * (ratio_site1_site2 - 1)
+          } else {
+            100 * (mean_site1 - mean_site2) / mean_site2
+          },
+          min_site = dplyr::if_else(mean_site1 <= mean_site2, site1, site2),
+          max_site = dplyr::if_else(mean_site1 >= mean_site2, site1, site2),
+          min_value = pmin(mean_site1, mean_site2),
+          max_value = pmax(mean_site1, mean_site2),
+          max_minus_min = max_value - min_value,
+          percent_max_vs_min = 100 * (max_value - min_value) / min_value,
+          direction = paste0(max_site, " > ", min_site),
+          species_code = sp_code,
+          variable = varname,
+          variable_model = resp_model,
+          transformation = if (log_transformed) "log" else "none",
+          contrast_scale = if (log_transformed) {
+            "log-ratio on model scale; paired means on original scale"
+          } else {
+            "difference on original scale"
+          },
+          p_global_LRT = p_global,
+          best_model = best_mod
+        ) %>%
+        dplyr::select(-estimate) %>%
+        dplyr::rename(estimate = estimate_model)
+
       contrast_all[[length(contrast_all) + 1]] <- cont_df
-      cat("contrast_all : ", paste(names(contrast_all), collapse = ", "), "\n")
-      
+
+      # ------------------------------------------------------------------
+      # 3) MINIMUM-MAXIMUM SUMMARY ACROSS ALL AVAILABLE SITES
+      # ------------------------------------------------------------------
+      mm <- cld_df %>%
+        dplyr::arrange(adjusted_mean) %>%
+        dplyr::summarise(
+          site_min = site[1],
+          value_min = adjusted_mean[1],
+          site_max = site[dplyr::n()],
+          value_max = adjusted_mean[dplyr::n()],
+          max_minus_min = value_max - value_min,
+          percent_max_vs_min = 100 * (value_max - value_min) / value_min,
+          n_sites = dplyr::n()
+        ) %>%
+        dplyr::mutate(
+          species_code = sp_code,
+          variable = varname,
+          variable_model = resp_model,
+          transformation = if (log_transformed) "log" else "none",
+          best_model = best_mod,
+          p_global_LRT = p_global,
+          .before = 1
+        )
+
+      # Add the GALB / MC87 / NOUR values on a single row.
+      means_wide <- cld_df %>%
+        dplyr::select(site, adjusted_mean) %>%
+        tidyr::pivot_wider(names_from = site, values_from = adjusted_mean)
+
+      mm <- dplyr::bind_cols(mm, means_wide)
+      minmax_all[[length(minmax_all) + 1]] <- mm
     }
   }
-  
-  # Fusion
-  cld_final <- bind_rows(cld_all)
-  contrast_final <- bind_rows(contrast_all)
-  
-  # Ajouter labels
-  species_map <- tibble(
+
+  cld_final      <- dplyr::bind_rows(cld_all)
+  contrast_final <- dplyr::bind_rows(contrast_all)
+  minmax_final   <- dplyr::bind_rows(minmax_all)
+
+  species_map <- tibble::tibble(
     species_code = names(species_labels),
     species = species_labels
   )
-  
-  # Correction pour species.x / species.y ---
-  cld_final <- left_join(cld_final, species_map, by = "species_code")
-  contrast_final <- left_join(contrast_final, species_map, by = "species_code")
-  
-  # Sauvegardes
+
+  cld_final <- cld_final %>%
+    dplyr::left_join(species_map, by = "species_code") %>%
+    dplyr::relocate(species, .after = species_code)
+
+  contrast_final <- contrast_final %>%
+    dplyr::left_join(species_map, by = "species_code") %>%
+    dplyr::relocate(species, .after = species_code)
+
+  minmax_final <- minmax_final %>%
+    dplyr::left_join(species_map, by = "species_code") %>%
+    dplyr::relocate(species, .after = species_code)
+
   out_dir <- file.path(diag_model_dir)
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-  
-  write_csv(cld_final, file.path(out_dir, "CLD_ALLVARS.csv"))
-  write_csv(contrast_final, file.path(out_dir, "CONTRASTS_ALLVARS.csv"))
-  
-  message("\n📄 Lettres CLD et contrastes enregistrés.\n")
-  
-  return(list(cld = cld_final, contrasts = contrast_final))
+
+  readr::write_csv(cld_final,
+                   file.path(out_dir, "CLD_ALLVARS.csv"))
+  readr::write_csv(contrast_final,
+                   file.path(out_dir, "CONTRASTS_ALLVARS.csv"))
+  readr::write_csv(minmax_final,
+                   file.path(out_dir, "SITE_MIN_MAX_ALLVARS.csv"))
+
+  message(
+    "\nPost-hoc outputs saved:\n",
+    "  - CLD_ALLVARS.csv: adjusted means + CI on the original scale\n",
+    "  - CONTRASTS_ALLVARS.csv: contrasts + both site means\n",
+    "  - SITE_MIN_MAX_ALLVARS.csv: minimum and maximum across sites\n"
+  )
+
+  return(list(
+    cld = cld_final,
+    contrasts = contrast_final,
+    minmax = minmax_final
+  ))
 }
 
-# Nettoyer et formater la table
+# ----------------------------------------------------------------------
+# 2 : Clean and format the contrast table
+# ----------------------------------------------------------------------
 format_contrasts_table <- function(contrast_final) {
-  
+
   contrast_final %>%
     mutate(
       p.value      = ifelse(p.value < 1e-4, "<1e-4",
@@ -134,14 +304,14 @@ format_contrasts_table <- function(contrast_final) {
 }
 
 # ----------------------------------------------------------------------
-# 8 : Construire le tableau GT avec étoiles
+# 3 : Build the gt contrast table (with significance stars)
 # ----------------------------------------------------------------------
 make_gt_contrast_table <- function(df, diag_model_dir, name) {
-  
-  # --- Conversion p-values et ajout étoiles ---
+
+  # --- Convert p-values and add stars ---
   df <- df %>%
     mutate(
-      p.value_raw = p.value,  # sauvegarde
+      p.value_raw = p.value,  # keep the raw value
       p.value_num = case_when(
         grepl("^<", p.value) ~ as.numeric(sub("^<", "", p.value)),
         TRUE                 ~ suppressWarnings(as.numeric(p.value))
@@ -160,26 +330,26 @@ make_gt_contrast_table <- function(df, diag_model_dir, name) {
       SE,
       df,
       t.ratio,
-      p.value_star,   # On utilise cette colonne dans GT
+      p.value_star,   # column used in gt
       best_model
     )
-  
-  # --- Construction GT ---
+
+  # --- Build the gt table ---
   table_gt <- df %>%
     gt() %>%
     tab_header(
-      title = md("**Contrastes post-hoc (Tukey) entre sites — Modèles mixtes (REML)**")
+      title = md("**Post-hoc contrasts (Tukey) between sites — mixed models (REML)**")
     ) %>%
     cols_label(
-      species      = "Espèce",
+      species      = "Species",
       variable     = "Variable",
-      contrast     = "Contraste (site1 – site2)",
+      contrast     = "Contrast (site1 - site2)",
       estimate     = "Estimate",
       SE           = "SE",
       df           = "df",
       t.ratio      = "t-ratio",
       p.value_star = "p (Tukey)",
-      best_model   = "Modèle retenu"
+      best_model   = "Best model"
     ) %>%
     tab_options(
       table.font.size = 14,
@@ -195,47 +365,51 @@ make_gt_contrast_table <- function(df, diag_model_dir, name) {
       align = "right",
       columns = c(estimate, SE, df, t.ratio)
     )
-  
+
   # --- Export PNG ---
   out_path <- file.path(diag_model_dir, name)
   gtsave(table_gt, out_path)
-  message("✅ Table de contrastes enregistrée : ", out_path)
-  
+  message("[OK] Contrast table saved: ", out_path)
+
   return(table_gt)
 }
 
 # ----------------------------------------------------------------------
-# 8 : Boxplot pour chaque variable
+# 4 : Per-site boxplot for each variable
 # ----------------------------------------------------------------------
+# NB: kept on df_all_species (raw scale, un-cleaned data) because a raw
+# descriptive boxplot is defensible even if the underlying model ran on
+# cleaned/transformed data. To reflect outlier removal too, rebuild df_sel
+# from diag_list[[sp]][[varname]]$df_clean instead of df_all_species.
 plot_boxplots_site <- function(df_all_species, responses, model_map,
                                cld_final, species_labels, diag_model_dir) {
-  
+
   dir_site <- file.path(diag_model_dir, "BOXPLOTS_SITE")
   dir.create(dir_site, recursive = TRUE, showWarnings = FALSE)
-  
+
   for (varname in responses) {
-    
+
     df_var <- df_all_species %>%
       filter(!is.na(.data[[varname]])) %>%
       apply_species_labels()
-    
+
     sp_sel <- model_map %>%
       filter(variable == varname, best_AICc_model == "site") %>%
       pull(species)
-    
+
     df_sel <- df_var %>% filter(species %in% species_labels[sp_sel])
     if (nrow(df_sel) == 0) next
-    
+
     cld_df <- cld_final %>%
       filter(variable == varname,
              species %in% species_labels[sp_sel])
-    
+
     max_df <- df_sel %>%
       group_by(species) %>%
       summarise(y_top = max(.data[[varname]], na.rm = TRUE) * 1.05)
-    
+
     cld_df <- cld_df %>% left_join(max_df, by = "species")
-    
+
     p <- ggplot(df_sel, aes(x = site, y = .data[[varname]])) +
       geom_boxplot(fill = "grey85", color = "black", outlier.shape = NA) +
       geom_jitter(width = .15, size = 1.3, alpha = .6) +
@@ -252,11 +426,11 @@ plot_boxplots_site <- function(df_all_species, responses, model_map,
         axis.text.y = element_text(size = 26)
       ) +
       labs(
-        title = paste("BOXPLOT — modèle SITE —", varname),
+        title = paste("BOXPLOT — SITE model —", varname),
         x = "Site",
         y = varname
       )
-    
+
     ggsave(
       file.path(dir_site, paste0("BOXPLOT_SITE_", varname, ".png")),
       p, width = 22, height = 14, dpi = 300
@@ -265,71 +439,74 @@ plot_boxplots_site <- function(df_all_species, responses, model_map,
 }
 
 # ----------------------------------------------------------------------
-# 9 : Graphique modèle ontogeny
+# 5 : Ontogeny-model figure (single slope)
 # ----------------------------------------------------------------------
-
-# 1 — MODELE ONTOGENY (pente unique)
-
+# Fitted on the transformed variable, displayed on the raw scale.
 plot_ontogeny <- function(results, responses, species_labels,
-                          diag_model_dir, my_list, site_colors) {
-  
+                          diag_model_dir, diag_list, site_colors) {
+
   dir_ont_plot <- file.path(diag_model_dir, "PLOTS_ONT")
   dir.create(dir_ont_plot, recursive = TRUE, showWarnings = FALSE)
-  
+
   for (varname in responses) {
-    
-    # Sélectionner les espèces pour lesquelles le "best model" est ontogeny
+
     sp_sel <- results %>%
       filter(variable == varname, best_AICc_model == "ontogeny") %>%
       pull(species) %>%
       unique()
-    
+
     if (length(sp_sel) == 0) {
-      message("⛔ Aucune espèce ONTOGENY pour : ", varname)
+      message("No ONTOGENY species for: ", varname)
       next
     }
-    
-    message("\n📌 Tracé ONTOGENY : ", varname, " — Espèces : ", paste(sp_sel, collapse = ", "))
-    
+
+    message("\nONTOGENY plot: ", varname, " — species: ", paste(sp_sel, collapse = ", "))
+
     plot_list <- list()
-    
+
     for (sp_code in sp_sel) {
-      
-      # Vérifier que les données existent
-      if (!sp_code %in% names(my_list)) {
-        message("⚠ Données introuvables pour espèce : ", sp_code)
+
+      diag_entry <- diag_list[[sp_code]][[varname]]
+      if (is.null(diag_entry)) {
+        message("Diagnostic not found for ", sp_code, " / ", varname)
         next
       }
-      
-      # Ajouter la colonne ontogeny
-      df_sp2 <- tryCatch(add_ont(my_list[[sp_code]], sp_code), error = function(e) NULL)
-      if (is.null(df_sp2)) {
-        message("⚠ Erreur add_ont() pour ", sp_code); next
-      }
-      
-      df_sp2 <- df_sp2 %>% filter(!is.na(.data[[varname]]), !is.na(ont))
+
+      df_sp2     <- diag_entry$df_clean
+      resp_model <- diag_entry$response_model
+
       if (nrow(df_sp2) < 10) {
-        message("⚠ Trop peu de données ONTOGENY pour ", sp_code)
+        message("Too few ONTOGENY data for ", sp_code)
         next
       }
-      
-      # Modèle LMM
-      f_use <- as.formula(paste0(varname, " ~ ont + (1|base_id)"))
+
+      # LMM on the transformed variable
+      f_use <- as.formula(paste0(resp_model, " ~ ont + (1|base_id)"))
       m <- tryCatch(lmer(f_use, df_sp2, REML = TRUE), error = function(e) NULL)
       if (is.null(m)) {
-        message("⚠ Modèle LMM échoué pour ", sp_code)
+        message("LMM failed for ", sp_code)
         next
       }
-      
-      # Prédictions
+
+      # Predictions on the model scale
       pred <- ggpredict(m, terms = "ont")
       df_pred <- as.data.frame(pred)
-      df_pts  <- df_sp2 %>% mutate(response = .data[[varname]])
-      
-      # Palette de sites utilisée réellement
+
+      # Manual back-transformation if a log transformation was used
+      # (ggpredict does not know the log_x -> x relationship)
+      back_transform <- resp_model != varname
+      if (back_transform) {
+        df_pred <- df_pred %>%
+          mutate(across(c(predicted, conf.low, conf.high), exp))
+      }
+
+      # Observed points: always on the raw scale (varname), from the cleaned
+      # data (df_sp2 still holds the raw column varname)
+      df_pts <- df_sp2 %>% mutate(response = .data[[varname]])
+
       sites_used <- unique(df_pts$site)
       site_col_used <- site_colors[names(site_colors) %in% sites_used]
-      
+
       p <- ggplot() +
         geom_point(data = df_pts,
                    aes(x = ont, y = response, color = site),
@@ -344,103 +521,99 @@ plot_ontogeny <- function(results, responses, species_labels,
         theme_bw(base_size = 22) +
         labs(
           title = species_labels[sp_code],
-          subtitle = paste(varname, "— Modèle ONTOGENY (pente unique)"),
-          x = "Ontogénie",
+          subtitle = paste0(
+            varname, " — ONTOGENY model (single slope)",
+            if (back_transform) paste0(" [fitted on ", resp_model, ", shown on raw scale]") else ""
+          ),
+          x = "Ontogeny",
           y = varname,
           color = "Site"
         )
-      
+
       plot_list[[length(plot_list) + 1]] <- p
     }
-    
-    # Si aucun plot généré → on passe
+
     if (length(plot_list) == 0) {
-      message("⛔ Aucun graphique ONTOGENY généré pour ", varname)
+      message("No ONTOGENY plot produced for ", varname)
       next
     }
-    
-    # Sauvegarde
+
     ggsave(
       filename = file.path(dir_ont_plot, paste0("PLOT_ONT_", varname, ".png")),
       plot = cowplot::plot_grid(plotlist = plot_list, ncol = 2),
       width = 22, height = 14, dpi = 300
     )
-    
-    message("✅ Graphique ONTOGENY enregistré pour : ", varname)
+
+    message("[OK] ONTOGENY plot saved for: ", varname)
   }
 }
 
 # ----------------------------------------------------------------------
-# 10 : Graphique modèle full
+# 6 : Full-model figure (site + ontogeny)
 # ----------------------------------------------------------------------
-
 plot_full <- function(results, responses, species_labels,
-                      diag_model_dir, my_list, site_colors) {
-  
+                      diag_model_dir, diag_list, site_colors) {
+
   dir_full_plot <- file.path(diag_model_dir, "PLOTS_FULL")
   dir.create(dir_full_plot, recursive = TRUE, showWarnings = FALSE)
-  
+
   for (varname in responses) {
-    
-    # Espèces où le meilleur modèle = BOTH (site + ontogénie additifs)
+
     sp_sel <- results %>%
       filter(variable == varname, best_AICc_model == "full") %>%
       pull(species) %>%
       unique()
-    
+
     if (length(sp_sel) == 0) {
-      message("⛔ Aucune espèce  FULL pour : ", varname)
+      message("No FULL species for: ", varname)
       next
     }
-    
-    message("\n📌 Tracé FULL  : ", varname, " — Espèces : ", paste(sp_sel, collapse = ", "))
-    
+
+    message("\nFULL plot: ", varname, " — species: ", paste(sp_sel, collapse = ", "))
+
     plot_list <- list()
-    
+
     for (sp_code in sp_sel) {
-      
-      # Vérification des données
-      if (!sp_code %in% names(my_list)) {
-        message("⚠ Données introuvables pour espèce : ", sp_code)
+
+      diag_entry <- diag_list[[sp_code]][[varname]]
+      if (is.null(diag_entry)) {
+        message("Diagnostic not found for ", sp_code, " / ", varname)
         next
       }
-      
-      # Ajouter la colonne ontogeny
-      df_sp2 <- tryCatch(add_ont(my_list[[sp_code]], sp_code), error = function(e) NULL)
-      if (is.null(df_sp2)) {
-        message("⚠ Erreur add_ont() pour ", sp_code)
-        next
-      }
-      
-      df_sp2 <- df_sp2 %>% 
-        filter(!is.na(.data[[varname]]), !is.na(ont)) %>% 
-        droplevels()
-      
+
+      df_sp2     <- diag_entry$df_clean
+      resp_model <- diag_entry$response_model
+
       if (nrow(df_sp2) < 10) {
-        message("⚠ Trop peu de données Full pour ", sp_code)
+        message("Too few FULL data for ", sp_code)
         next
       }
-      
-      # Modèle Full
-      f_use <- as.formula(paste0(varname, " ~ site + ont + (1|base_id)"))
+
+      # Full model on the transformed variable
+      f_use <- as.formula(paste0(resp_model, " ~ site + ont + (1|base_id)"))
       m <- tryCatch(lmer(f_use, df_sp2, REML = TRUE), error = function(e) NULL)
       if (is.null(m)) {
-        message("⚠ Modèle LMM échoué pour ", sp_code)
+        message("LMM failed for ", sp_code)
         next
       }
-      
-      # Prédictions
+
       pred <- ggpredict(m, terms = c("ont", "site"))
       df_pred <- as.data.frame(pred)
-      df_pts  <- df_sp2 %>% mutate(response = .data[[varname]])
-      
-      # Palette : garder seulement les sites réellement présents
+
+      back_transform <- resp_model != varname
+      if (back_transform) {
+        df_pred <- df_pred %>%
+          mutate(across(c(predicted, conf.low, conf.high), exp))
+      }
+
+      df_pts <- df_sp2 %>% mutate(response = .data[[varname]])
+
       sites_used <- unique(df_pts$site)
       site_col_used <- site_colors[names(site_colors) %in% sites_used]
-      
+
       p <- ggplot() +
         geom_point(
-          data = df_pts, 
+          data = df_pts,
           aes(x = ont, y = response, color = site),
           alpha = 0.6, size = 3.5
         ) +
@@ -460,167 +633,30 @@ plot_full <- function(results, responses, species_labels,
         theme_bw(base_size = 22) +
         labs(
           title = species_labels[sp_code],
-          subtitle = paste(varname, "— Modèle FULL (effets additifs)"),
-          x = "Ontogénie",
+          subtitle = paste0(
+            varname, " — FULL model (additive effects)",
+            if (back_transform) paste0(" [fitted on ", resp_model, ", shown on raw scale]") else ""
+          ),
+          x = "Ontogeny",
           y = varname,
           color = "Site",
           fill  = "Site"
         )
-      
+
       plot_list[[length(plot_list) + 1]] <- p
     }
-    
-    # Vérifier qu'au moins un graphique est produit
+
     if (length(plot_list) == 0) {
-      message("⛔ Aucun graphique BOTH généré pour ", varname)
+      message("No FULL plot produced for ", varname)
       next
     }
-    
-    # Export PNG
+
     ggsave(
       filename = file.path(dir_full_plot, paste0("PLOT_FULL_", varname, ".png")),
       plot = cowplot::plot_grid(plotlist = plot_list, ncol = 2),
       width = 22, height = 14, dpi = 300
     )
-    
-    message("✅ Graphique FULL enregistré pour : ", varname)
+
+    message("[OK] FULL plot saved for: ", varname)
   }
 }
-
-# # ----------------------------------------------------------------------
-# # 11 : Graphique modèle full
-# # ----------------------------------------------------------------------
-# 
-# plot_full <- function(results, responses, species_labels,
-#                       diag_model_dir, my_list, site_colors) {
-#   
-#   dir_full_plot <- file.path(diag_model_dir, "PLOTS_FULL")
-#   dir.create(dir_full_plot, recursive = TRUE, showWarnings = FALSE)
-#   
-#   for (varname in responses) {
-#     
-#     # Sélectionner les espèces dont le meilleur modèle = FULL (interaction site × ont)
-#     sp_sel <- results %>%
-#       filter(variable == varname, best_AICc_model == "full") %>%
-#       pull(species) %>%
-#       unique()
-#     
-#     if (length(sp_sel) == 0) {
-#       message("⛔ Aucune espèce FULL pour : ", varname)
-#       next
-#     }
-#     
-#     message("\n📌 Tracé FULL : ", varname, 
-#             " — Espèces : ", paste(sp_sel, collapse = ", "))
-#     
-#     plot_list <- list()
-#     
-#     for (sp_code in sp_sel) {
-#       
-#       # Vérifier la présence des données de l'espèce
-#       if (!sp_code %in% names(my_list)) {
-#         message("⚠ Données introuvables pour espèce : ", sp_code)
-#         next
-#       }
-#       
-#       # Ajouter colonne ontogeny
-#       df_sp2 <- tryCatch(add_ont(my_list[[sp_code]], sp_code), error = function(e) NULL)
-#       if (is.null(df_sp2)) {
-#         message("⚠ Erreur add_ont() pour ", sp_code)
-#         next
-#       }
-#       
-#       df_sp2 <- df_sp2 %>%
-#         filter(!is.na(.data[[varname]]), !is.na(ont)) %>%
-#         droplevels()
-#       
-#       if (nrow(df_sp2) < 10) {
-#         message("⚠ Trop peu de données FULL pour ", sp_code)
-#         next
-#       }
-#       
-#       # Modèle FULL : interaction site × ontogeny
-#       f_use <- as.formula(paste0(varname, " ~ site * ont + (1|base_id)"))
-#       m <- tryCatch(lmer(f_use, df_sp2, REML = TRUE), error = function(e) NULL)
-#       if (is.null(m)) {
-#         message("⚠ Modèle FULL échoué pour ", sp_code)
-#         next
-#       }
-#       
-#       # Prédictions
-#       pred <- tryCatch(ggpredict(m, terms = c("ont", "site")), error = function(e) NULL)
-#       if (is.null(pred)) {
-#         message("⚠ Prédiction ggpredict() impossible pour ", sp_code)
-#         next
-#       }
-#       
-#       df_pred <- as.data.frame(pred)
-#       df_pts  <- df_sp2 %>% mutate(response = .data[[varname]])
-#       
-#       # Ajuster la palette aux sites réellement observés
-#       sites_used <- unique(df_pts$site)
-#       site_col_used <- site_colors[names(site_colors) %in% sites_used]
-#       
-#       # === PLOT FULL (sans facet) ===
-#       p <- ggplot() +
-#         
-#         # POINTS AVEC JITTER
-#         geom_point(
-#           data = df_pts,
-#           aes(x = ont, y = response, color = site),
-#           alpha = 0.6, size = 3.7,
-#           position = position_jitter(width = 0.05, height = 0)
-#         ) +
-#         
-#         # LIGNES DE PRÉDICTION (couleurs par groupe/site)
-#         geom_line(
-#           data = df_pred,
-#           aes(x = x, y = predicted, color = group),
-#           linewidth = 1.4
-#         ) +
-#         
-#         # BANDES DE CONFIANCE
-#         geom_ribbon(
-#           data = df_pred,
-#           aes(x = x, ymin = conf.low, ymax = conf.high, fill = group),
-#           alpha = 0.15
-#         ) +
-#         
-#         scale_color_manual(values = site_col_used, drop = TRUE) +
-#         scale_fill_manual(values = site_col_used, drop = TRUE) +
-#         
-#         theme_bw(base_size = 22) +
-#         theme(
-#           legend.position = "bottom"
-#         ) +
-#         
-#         labs(
-#           title = species_labels[sp_code],
-#           subtitle = paste(varname, "— Modèle FULL (interaction site × ont)"),
-#           x = "Ontogénie",
-#           y = varname,
-#           color = "Site",
-#           fill  = "Site"
-#         )
-#       
-#       plot_list[[length(plot_list) + 1]] <- p
-#     }
-#     
-#     # Vérifier si au moins un graphique a été produit
-#     if (length(plot_list) == 0) {
-#       message("⛔ Aucun graphique FULL généré pour ", varname)
-#       next
-#     }
-#     
-#     # Export PNG
-#     ggsave(
-#       filename = file.path(dir_full_plot, paste0("PLOT_FULL_", varname, ".png")),
-#       plot = cowplot::plot_grid(plotlist = plot_list, ncol = 2),
-#       width = 22, height = 14, dpi = 300
-#     )
-#     
-#     message("✅ Graphique FULL enregistré pour : ", varname)
-#   }
-#   
-#   message("\n🎉 Graphiques FULL (interaction complète) générés avec succès.\n")
-# }

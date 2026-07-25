@@ -1,4 +1,20 @@
-# prep_data_intraspecific.R ---------------------------------------------------------------
+# ============================================================================
+# prep_data_intraspecific.R
+# ----------------------------------------------------------------------------
+# ROLE   : Import, clean and split the raw biomechanical data by species.
+#          Library sourced by main_intraspecific.R (PART 1).
+# PROVIDES
+#   prepare_data(xls_file, scale_deformation, include_deformation)
+#       Read the morpho (sheet 1) and biomech (sheet 2) sheets, harmonise the
+#       palm identifiers, merge both tables -> one tidy data frame.
+#   prepare_intraspecific(xls_file, ...)
+#       Call prepare_data() then split it into one data frame per species
+#       (returned in `my_list`) with a sample-size summary.
+#   add_ont(df_sp, sp_name)
+#       Build the ontogenetic covariate `ont` (rachis length for paramaca,
+#       height otherwise), coercing the raw column to numeric.
+# REQUIRES : tidyverse, readxl, janitor, purrr, tibble.
+# ============================================================================
 
 library(tidyverse)
 library(lme4)
@@ -8,115 +24,101 @@ library(janitor)
 library(readxl)
 
 # ----------------------------------------------------------------------
-# 1 : Fonction pour importer / nettoyer les données
+# 1 : Import and clean the raw data
 # ----------------------------------------------------------------------
 prepare_data <- function(xls_file,
-                         scale_deformation = FALSE,   # optionnel
-                         include_deformation = TRUE   # optionnel
+                         scale_deformation   = FALSE,   # optional: divide strain by 100
+                         include_deformation = TRUE     # optional: keep the strain column
 ) {
-  
+
   # Import ----------------------------------------------------------
-  morpho <- read_excel(xls_file, sheet = 1) |> clean_names()
+  morpho  <- read_excel(xls_file, sheet = 1) |> clean_names()
   biomech <- read_excel(xls_file, sheet = 2) |> clean_names()
-  
-  # Nettoyage des identifiants --------------------------------------
+
+  # Clean the identifiers -------------------------------------------
   morpho2 <- morpho |>
     mutate(base_id = gsub("-", "_", non_redundant_palm_id, fixed = TRUE))
-  
+
   biomech2 <- biomech |>
     mutate(
       base_id = sub("_(\\d+)$", "", sample_id),
       replica = as.integer(sub(".*_(\\d+)$", "\\1", sample_id))
     )
-  
-  # Option : division deformation par 100 ----------------------------
-  if (scale_deformation && "maximal_deformation" %in% names(biomech2)) {
+
+  # Optional: divide strain by 100 ----------------------------------
+  if (scale_deformation && "maximum_strain" %in% names(biomech2)) {
     biomech2 <- biomech2 |>
-      mutate(maximal_deformation = maximal_deformation / 100)
+      mutate(maximum_strain = maximum_strain / 100)
   }
-  
-  # Fusion -----------------------------------------------------------
+
+  # Merge -----------------------------------------------------------
   df <- biomech2 |>
     left_join(morpho2, by = "base_id", suffix = c("_bio", "_morpho")) |>
     mutate(
       base_id = factor(base_id),
       species = factor(species),
-      site = factor(site)
+      site    = factor(site)
     ) |>
     dplyr::select(sample_id, base_id, replica, everything())
-  
-  # Option : retirer la colonne deformation si inutile
-  if (!include_deformation && "maximal_deformation" %in% names(df)) {
-    df <- df |> select(-maximal_deformation)
+
+  # Optional: drop the strain column if not needed
+  if (!include_deformation && "maximum_strain" %in% names(df)) {
+    df <- df |> select(-maximum_strain)
   }
-  
+
   return(df)
 }
 
 # ----------------------------------------------------------------------
-# 2 : Fonction pour préparer les jeux de données intra-spécifiques
+# 2 : Split the data into per-species intraspecific datasets
 # ----------------------------------------------------------------------
 prepare_intraspecific <- function(xls_file,
-                                  scale_deformation = FALSE,
+                                  scale_deformation   = FALSE,
                                   include_deformation = TRUE) {
-  
-  # 1) Appel simple à prepare_data() déjà définie plus haut -------
+
+  # 1) Reuse prepare_data() defined above ---------------------------
   df <- prepare_data(
-    xls_file = xls_file,
-    scale_deformation = scale_deformation,
+    xls_file            = xls_file,
+    scale_deformation   = scale_deformation,
     include_deformation = include_deformation
   )
-  
-  # 2) Création automatique des sous-datasets ----------------------
-  df_as   <- df |> dplyr::filter(species == "sciophilum")
-  df_ap   <- df |> dplyr::filter(species == "paramaca")
-  df_eo   <- df |> dplyr::filter(species == "oleracea")
-  df_obac <- df |> dplyr::filter(species == "bacaba")
-  df_obat <- df |> dplyr::filter(species == "bataua")
-  
-  # Liste complète
+
+  # 2) One sub-dataset per species ----------------------------------
   my_list <- list(
-    sciophilum   = df_as,
-    paramaca   = df_ap,
-    oleracea   = df_eo,
-    bacaba = df_obac,
-    bataua = df_obat
+    sciophilum = df |> dplyr::filter(species == "sciophilum"),
+    paramaca   = df |> dplyr::filter(species == "paramaca"),
+    oleracea   = df |> dplyr::filter(species == "oleracea"),
+    bacaba     = df |> dplyr::filter(species == "bacaba"),
+    bataua     = df |> dplyr::filter(species == "bataua")
   )
-  
-  # Liste “hautes” (sans paramaca)
-  list_h <- list(
-    df_as   = df_as,
-    df_eo   = df_eo,
-    df_obac = df_obac,
-    df_obat = df_obat
-  )
-  
-  # 3) Tableau des effectifs ---------------------------------------
+
+  # 3) Sample-size table --------------------------------------------
   counts <- tibble::tibble(
     dataset = names(my_list),
     n_rows  = purrr::map_int(my_list, nrow)
   ) |>
     mutate(total = sum(n_rows))
-  
-  # Affichage console propre
-  message("\n📊 Effectifs des datasets intraspécifiques :")
+
+  message("\nSample sizes of the intraspecific datasets:")
   print(counts)
-  
-  # 4) Retour -------------------------------------------------------
+
+  # 4) Return -------------------------------------------------------
   return(list(
     df      = df,
     my_list = my_list,
-    list_h  = list_h,
     counts  = counts
   ))
 }
 
-# Création de la variable ont (Ontogénie)
+# ----------------------------------------------------------------------
+# 3 : Build the ontogenetic covariate `ont`
+#     paramaca -> longest-rachis length ; other species -> height
+# ----------------------------------------------------------------------
 add_ont <- function(df_sp, sp_name) {
-  
-  if (sp_name == "paramaca") {
-    
-    df_sp %>%
+
+  if (sp_name %in% c("paramaca")) {
+
+    df_clean <- df_sp %>%
       filter(!length_of_the_longest_rachis_m %in% c("NA", "NACC", "", " ")) %>%
       mutate(
         length_of_the_longest_rachis_m = case_when(
@@ -126,10 +128,17 @@ add_ont <- function(df_sp, sp_name) {
         length_of_the_longest_rachis_m = as.numeric(length_of_the_longest_rachis_m),
         ont = length_of_the_longest_rachis_m
       )
-    
+
+    # If no valid row remains, create ont = NA
+    if (nrow(df_clean) == 0) {
+      df_clean <- df_sp %>% mutate(ont = NA_real_)
+    }
+
+    return(df_clean)
+
   } else {
-    
-    df_sp %>%
+
+    df_clean <- df_sp %>%
       filter(!height %in% c("NA", "NACC", "", " ")) %>%
       mutate(
         height = case_when(
@@ -139,11 +148,11 @@ add_ont <- function(df_sp, sp_name) {
         height = as.numeric(height),
         ont = height
       )
+
+    if (nrow(df_clean) == 0) {
+      df_clean <- df_sp %>% mutate(ont = NA_real_)
+    }
+
+    return(df_clean)
   }
-}
-# ----------------------------------------------------------------------
-# Cook’s threshold
-# ----------------------------------------------------------------------
-.cooks_threshold <- function(n_groups) {
-  4 / n_groups
 }

@@ -88,27 +88,27 @@ species_pal <- c(
 df$species <- as.character(df$species)
 df$color_species <- species_pal[df$species]
 
-# plot_topography_3d(
-#   df = df,
-#   centers_m = mc,
-#   sites = site
-# )
+plot_topography_3d(
+  df = df,
+  centers_m = mc,
+  sites = site
+)
 
 global_z_min <- min(df$elevation, na.rm = TRUE)
 global_z_max <- max(df$elevation, na.rm = TRUE)
 
-# for (s in site) {
-#   p <- plot_topography_site(
-#     df = df,
-#     site_name = s,
-#     centers_m = mc,
-#     species_pal = species_pal,
-#     global_z_min = global_z_min,
-#     global_z_max = global_z_max
-#   )
-#   
-#   print(p)
-# }
+for (s in site) {
+  p <- plot_topography_site(
+    df = df,
+    site_name = s,
+    centers_m = mc,
+    species_pal = species_pal,
+    global_z_min = global_z_min,
+    global_z_max = global_z_max
+  )
+
+  print(p)
+}
 
 responses <- c(
   "ultimate_tensile_strength",
@@ -119,11 +119,10 @@ responses <- c(
 )
 
 # Matrice de connectivité
-
 # Seuils par site (depuis within enclosure)
-thresholds_by_site <- build_thresholds_by_site(df)
+# thresholds_by_site <- build_thresholds_by_site(df)
 
-# Voisinage par site (list de nb)
+# Matrice de proximité
 neighbors_by_site <- build_neighbors_by_site(
   df = df,
   thresholds_by_site = thresholds_by_site

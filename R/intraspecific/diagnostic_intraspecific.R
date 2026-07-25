@@ -1,285 +1,642 @@
-# diagnostic_intraspecific.R ---------------------------------------------------------------
+# ============================================================================
+# diagnostic_intraspecific.R
+# ----------------------------------------------------------------------------
+# ROLE   : Data-driven diagnostics for the intraspecific LMMs.
+#          Library sourced by main_intraspecific.R (PART 2).
+# PROVIDES
+#   diagnostic_intra(df_sp, response, sp_name, ...)
+#       For one species x trait: add the ontogenetic covariate, compare the
+#       candidate response scales (raw vs log) with DHARMa + AICc, keep the
+#       best one, conditionally remove DHARMa outliers, and export a
+#       diagnostic PNG, CSVs and a text report.
+#
+# METHOD
+#   1. TRANSFORMATION CHOICE IS DATA-DRIVEN.
+#      For every response with a candidate log scale (all but maximum_strain),
+#      two preliminary models are fitted on the SAME subset: one on the raw
+#      scale, one on log(y). Both are checked with DHARMa (dispersion,
+#      uniformity). The scale with fewer significant problems (p < 0.05) is
+#      kept; ties are broken by AICc, then by parsimony (raw scale preferred).
+#   2. OUTLIER REMOVAL IS CONDITIONAL.
+#      Observations with extreme DHARMa residuals are removed ONLY IF the
+#      selected model fails at least one DHARMa test (dispersion, uniformity,
+#      outliers) at p < 0.05. A well-calibrated model keeps all observations.
+# REQUIRES : tidyverse, lme4, DHARMa, readr, MuMIn.
+# ============================================================================
 
 library(tidyverse)
 library(lme4)
 library(DHARMa)
-library(influence.ME)
-library(janitor)
-library(readxl)
+library(readr)
 
-# ----------------------------------------------------------------------
-# 3 : Fonction de diagnostic LMM intraspécifique
-# ----------------------------------------------------------------------
-diagnostic_intra <- function(df_sp, response, sp_name,
-                             out_dir = diag_out_dir, verbose = TRUE) {
-  
-  stopifnot(response %in% names(df_sp))
+
+# ------------------------------------------------------------------------------
+# 1. Candidate transformations
+# ------------------------------------------------------------------------------
+# For each variable, the CANDIDATE transformation to compare against the raw
+# scale. maximum_strain has no log candidate (it can be zero/negative depending
+# on the unit): it stays on its raw scale, no comparison needed.
+
+intra_transformations <- list(
+
+  density = list(
+    transformed_name = "log_density",
+    fun = function(x) {
+      ifelse(is.finite(x) & x > 0, log(x), NA_real_)
+    }
+  ),
+
+  young_modulus = list(
+    transformed_name = "log_young_modulus",
+    fun = function(x) {
+      ifelse(is.finite(x) & x > 0, log(x), NA_real_)
+    }
+  ),
+
+  ultimate_tensile_strength = list(
+    transformed_name = "log_ultimate_tensile_strength",
+    fun = function(x) {
+      ifelse(is.finite(x) & x > 0, log(x), NA_real_)
+    }
+  ),
+
+  specific_modulus = list(
+    transformed_name = "log_specific_modulus",
+    fun = function(x) {
+      ifelse(is.finite(x) & x > 0, log(x), NA_real_)
+    }
+  ),
+
+  maximum_strain = list(
+    transformed_name = "maximum_strain",  # no log candidate
+    fun = function(x) {
+      as.numeric(x)
+    }
+  )
+)
+
+
+# ------------------------------------------------------------------------------
+# 2. Helper to extract a field from a DHARMa test object
+# ------------------------------------------------------------------------------
+
+extract_test_value <- function(test_object, field) {
+
+  if (is.null(test_object)) {
+    return(NA_real_)
+  }
+
+  value <- test_object[[field]]
+
+  if (is.null(value) || length(value) == 0) {
+    return(NA_real_)
+  }
+
+  suppressWarnings(
+    as.numeric(value)[1]
+  )
+}
+
+
+# ------------------------------------------------------------------------------
+# 3. Build the transformation candidates for a given response
+# ------------------------------------------------------------------------------
+# Returns a named list of candidates, each with $name (transformed column name)
+# and $fun (transformation function). When there is no distinct log candidate
+# (maximum_strain), a single "raw" candidate is returned: no comparison needed.
+
+build_transformation_candidates <- function(response) {
+
+  candidates <- list(
+    raw = list(name = response, fun = function(x) as.numeric(x))
+  )
+
+  if (response %in% names(intra_transformations)) {
+    info <- intra_transformations[[response]]
+
+    if (!identical(info$transformed_name, response)) {
+      candidates$log <- list(
+        name = info$transformed_name,
+        fun  = info$fun
+      )
+    }
+  }
+
+  candidates
+}
+
+
+# ------------------------------------------------------------------------------
+# 4. Evaluate one candidate: fit + DHARMa tests + AICc
+# ------------------------------------------------------------------------------
+
+.evaluate_candidate <- function(df_common, candidate_name_col, nsim = 1000, seed = 123) {
+
+  f <- stats::as.formula(
+    paste0(candidate_name_col, " ~ site + ont + (1 | base_id)")
+  )
+
+  m <- tryCatch(
+    lme4::lmer(
+      formula = f,
+      data = df_common,
+      REML = FALSE,
+      control = lme4::lmerControl(
+        optimizer = "bobyqa",
+        optCtrl = list(maxfun = 2e5)
+      )
+    ),
+    error = function(e) NULL
+  )
+
+  if (is.null(m)) {
+    return(list(ok = FALSE))
+  }
+
+  set.seed(seed)
+  dh <- tryCatch(
+    DHARMa::simulateResiduals(fittedModel = m, n = nsim, refit = FALSE),
+    error = function(e) NULL
+  )
+
+  if (is.null(dh)) {
+    return(list(ok = FALSE))
+  }
+
+  disp <- tryCatch(DHARMa::testDispersion(dh), error = function(e) NULL)
+  unif <- tryCatch(DHARMa::testUniformity(dh), error = function(e) NULL)
+  outl <- tryCatch(DHARMa::testOutliers(dh), error = function(e) NULL)
+
+  p_dispersion <- extract_test_value(disp, "p.value")
+  p_uniformity <- extract_test_value(unif, "p.value")
+  p_outliers   <- extract_test_value(outl, "p.value")
+
+  # Number of significant "structural" tests (dispersion, uniformity).
+  # testOutliers is deliberately not counted here: it feeds the outlier
+  # removal decision, not the transformation choice.
+  n_fail <- sum(c(p_dispersion, p_uniformity) < 0.05, na.rm = TRUE)
+
+  list(
+    ok = TRUE,
+    formula = f,
+    model = m,
+    dharma = dh,
+    tests = list(dispersion = disp, uniformity = unif, outliers = outl),
+    p_dispersion = p_dispersion,
+    p_uniformity = p_uniformity,
+    p_outliers = p_outliers,
+    n_fail = n_fail,
+    aicc = tryCatch(MuMIn::AICc(m), error = function(e) NA_real_)
+  )
+}
+
+
+# ------------------------------------------------------------------------------
+# 5. Main diagnostic
+# ------------------------------------------------------------------------------
+
+diagnostic_intra <- function(
+    df_sp,
+    response,
+    sp_name,
+    out_dir = diag_out_dir,
+    alpha_outlier = 0.005,
+    nsim = 1000,
+    verbose = TRUE
+) {
+
+  # --------------------------------------------------------------------------
+  # Checks
+  # --------------------------------------------------------------------------
+
+  if (!is.data.frame(df_sp)) {
+    stop("df_sp must be a data.frame.")
+  }
+
+  if (!response %in% names(df_sp)) {
+    stop("Variable missing for ", sp_name, ": ", response)
+  }
+
+  if (
+    !is.numeric(alpha_outlier) ||
+    length(alpha_outlier) != 1 ||
+    alpha_outlier <= 0 ||
+    alpha_outlier >= 1
+  ) {
+    stop("alpha_outlier must lie between 0 and 1.")
+  }
+
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-  
-  # -----------------------------
-  # 1) Ajout de l'ontogénie via add_ont()
-  # -----------------------------
-  df2 <- add_ont(df_sp, sp_name)
-  
-  # Filtrage
-  df2 <- df2 %>%
-    filter(
+
+
+  # --------------------------------------------------------------------------
+  # Add the ontogenetic covariate
+  # --------------------------------------------------------------------------
+
+  df2 <- add_ont(df_sp = df_sp, sp_name = sp_name)
+
+  if (!"ont" %in% names(df2)) {
+    stop("The `ont` variable was not created for: ", sp_name)
+  }
+
+
+  # --------------------------------------------------------------------------
+  # Common base dataset (before transforming the response)
+  # --------------------------------------------------------------------------
+
+  df_base <- df2 %>%
+    dplyr::filter(
       !is.na(.data[[response]]),
       is.finite(.data[[response]]),
       !is.na(ont),
-      is.finite(ont)
-    )
-  
-  if (nrow(df2) < 10) {
-    stop("Pas assez de données pour modéliser ", response)
-  }
-  
-  # -----------------------------
-  # 2) Modèle FULL : site + ont
-  # -----------------------------
-  fm <- as.formula(paste(response, "~ site + ont + (1|base_id)"))
-  
-  m1 <- lmer(
-    fm,
-    data = df2,
-    control = lmerControl(optCtrl = list(maxfun = 2e5))
-  )
-  
-  # -----------------------------
-  # 3) DHARMa
-  # -----------------------------
-  set.seed(123)
-  res_dh <- simulateResiduals(m1, n = 1000, refit = FALSE)
-  t_disp <- DHARMa::testDispersion(res_dh)
-  t_out  <- DHARMa::testOutliers(res_dh)
-  t_uni  <- tryCatch(DHARMa::testUniformity(res_dh), error = function(e) NULL)
-  
-  # -----------------------------
-  # 4) Résidus
-  # -----------------------------
-  f <- fitted(m1)
-  r <- resid(m1)
-  
-  # -----------------------------
-  # 5) Fichier sortie
-  # -----------------------------
-  stamp <- format(Sys.time(), "%Y%m%d-%H%M%S")
-  subdir <- file.path(out_dir, response)
-  dir.create(subdir, TRUE, FALSE)
-  
-  fig_comb <- file.path(subdir, paste0(response, "_DIAG_", stamp, ".png"))
-  tests_csv <- file.path(subdir, paste0(response, "_DHARMa_tests_", stamp, ".csv"))
-  report_txt <- file.path(subdir, paste0(response, "_report_", stamp, ".txt"))
-  
-  # Sauvegarde test DHARMa
-  write_csv(
-    tibble(
-      test = c("Dispersion", "Outliers", "Uniformity"),
-      statistic = c(
-        as.numeric(t_disp$statistic %||% NA),
-        as.numeric(t_out$statistic %||% NA),
-        as.numeric(t_uni$statistic %||% NA)
-      ),
-      p_value = c(
-        as.numeric(t_disp$p.value %||% NA),
-        as.numeric(t_out$p.value %||% NA),
-        as.numeric(t_uni$p.value %||% NA)
-      )
-    ),
-    tests_csv
-  )
-  
-  # -----------------------------
-  # 6) PLot combiné
-  # -----------------------------
-  png(fig_comb, width = 1800, height = 600, res = 150)
-  par(mfrow = c(1, 3), mar = c(5,4,3,1))
-  
-  plot(f, r, pch = 16, cex = .7,
-       main = paste("Residuals vs Fitted —", response, "-", sp_name),
-       xlab = "Fitted", ylab = "Residuals")
-  abline(h=0, col="grey70")
-  lines(lowess(f, r), col="red", lwd=2)
-  
-  sr <- sqrt(abs(r))
-  plot(f, sr, pch = 16, cex = .7,
-       main = paste("Scale–Location —", response, "-", sp_name),
-       xlab="Fitted", ylab="sqrt(|Residuals|)")
-  lines(lowess(f, sr), col="red", lwd=2)
-  
-  DHARMa::plotQQunif(res_dh,
-                     main = paste("DHARMa QQ-uniform —", response, "-", sp_name))
-  
-  dev.off()
-  
-  # -----------------------------
-  # 7) Rapport minimal
-  # -----------------------------
-  capture.output({
-    cat("### DIAGNOSTIC LMM ###\n")
-    cat("Espèce :", sp_name, "\n")
-    cat("Variable :", response, "\n\n")
-    cat("\n--- Summary ---\n")
-    print(summary(m1))
-    
-    cat("\n--- DHARMa ---\n")
-    print(t_disp)
-    print(t_out)
-    print(t_uni)
-    
-  }, file = report_txt)
-  
-  # -----------------------------
-  # 8) Message console
-  # -----------------------------
-  if (verbose) {
-    message("\n📊 Diagnostic ", response, " — ", sp_name)
-    message("  Dispersion p=", round(t_disp$p.value, 4))
-    message("  Outliers   p=", round(t_out$p.value, 4))
-    if (!is.null(t_uni))
-      message("  Uniformity p=", round(t_uni$p.value, 4))
-    message("----------------------------------------")
-  }
-  
-  invisible(list(
-    model = m1,
-    df = df2,
-    fig = fig_comb,
-    tests = tests_csv
-  ))
-}
-
-
-# ----------------------------------------------------------------------
-# 4 : Fonction de diagnostic LMM sur variable transformée
-# ----------------------------------------------------------------------
-
-diagnostic_transformed <- function(df_sp, response, sp_name,
-                                   transf_name, transf_fun) {
-  
-  # Nouveau nom de variable
-  new_response <- paste0(response, "_", transf_name)
-  
-  # Application de la transformation
-  df_t <- df_sp %>%
-    mutate("{new_response}" := transf_fun(.data[[response]]))
-  
-  # Appel du vrai diagnostic
-  tryCatch({
-    diagnostic_intra(
-      df_sp   = df_t,
-      response = new_response,
-      sp_name = paste0(sp_name, "_", transf_name),
-      verbose  = FALSE
-    )
-  }, error = function(e) {
-    message("[TRANSF SKIP] ", new_response, " (", sp_name, ") → ", e$message)
-    NULL
-  })
-}
-
-
-# ----------------------------------------------------------------------
-# 5 : Fonction de diagnostic LME sur variable transformée avec poids 
-# ----------------------------------------------------------------------
-
-run_lme_varident <- function(df_sp, resp, sp_name) {
-  
-  # 1) Vérifications ---------------------------------------------------------
-  if (!resp %in% names(df_sp)) return(NULL)
-  
-  data_local <- df_sp %>%
-    filter(!is.na(.data[[resp]])) %>%
+      is.finite(ont),
+      !is.na(site),
+      !is.na(base_id)
+    ) %>%
     droplevels()
-  
-  if (nrow(data_local) < 10) {
-    message("⏭ Skip ", resp, " [", sp_name, "] : insufficient data")
-    return(NULL)
+
+
+  # --------------------------------------------------------------------------
+  # Build the candidates + the transformed columns
+  # --------------------------------------------------------------------------
+
+  candidates_def <- build_transformation_candidates(response)
+
+  for (cand_key in names(candidates_def)) {
+    col_name <- candidates_def[[cand_key]]$name
+    df_base[[col_name]] <- candidates_def[[cand_key]]$fun(df_base[[response]])
   }
-  
-  # 2) Ajouter la variable ontogénie (hauteur OU longueur rachis) ------------
-  data_local <- add_ont(data_local, sp_name)
-  
-  if (!("ont" %in% names(data_local))) {
-    message("⚠ ont not found after add_ont() for ", sp_name)
-    return(NULL)
+
+  # Keep only rows valid for ALL candidates, so the AICc / DHARMa comparison
+  # uses a strictly identical sample between the raw and log scales.
+  valid_cols <- vapply(candidates_def, function(c) c$name, character(1))
+
+  common_valid <- Reduce(
+    `&`,
+    lapply(valid_cols, function(cn) is.finite(df_base[[cn]]))
+  )
+
+  df_common <- df_base[common_valid, ] %>% droplevels()
+
+  n_initial <- nrow(df_common)
+  n_individuals <- dplyr::n_distinct(df_common$base_id)
+  n_sites <- dplyr::n_distinct(df_common$site)
+
+  if (n_initial < 10) {
+    stop("Not enough observations for ", response, " in ", sp_name, ": n = ", n_initial)
   }
-  
-  # 3) Formules des modèles --------------------------------------------------
-  # M0 = LME simple sans structure de variance
-  f_fixed <- as.formula(paste0(resp, " ~ site * ont"))
-  
-  M0 <- tryCatch(
-    nlme::lme(
-      fixed = f_fixed,
-      random = ~1 | base_id,
-      data = data_local,
-      control = nlme::lmeControl(opt = "optim")
-    ),
-    error = function(e) {
-      message("❌ M0 failed for ", resp, " [", sp_name, "]: ", e$message)
-      return(NULL)
+
+  if (n_individuals < 3) {
+    stop("Not enough individuals for ", response, " in ", sp_name, ": n = ", n_individuals)
+  }
+
+  if (n_sites < 2) {
+    stop(
+      "Only one site is represented for ", response, " in ", sp_name,
+      ". The full site + ont model cannot be fitted."
+    )
+  }
+
+
+  # --------------------------------------------------------------------------
+  # Evaluate the candidates (1 or 2 depending on the variable)
+  # --------------------------------------------------------------------------
+
+  evaluations <- purrr::imap(candidates_def, function(cand, cand_key) {
+    res <- .evaluate_candidate(df_common, cand$name, nsim = nsim)
+    res$candidate_key <- cand_key
+    res$response_model <- cand$name
+    res
+  })
+
+  evaluations_ok <- purrr::keep(evaluations, ~ isTRUE(.x$ok))
+
+  if (length(evaluations_ok) == 0) {
+    stop("No candidate model could be fitted for ", response, " in ", sp_name, ".")
+  }
+
+  # --------------------------------------------------------------------------
+  # Comparison table (useful even with a single candidate)
+  # --------------------------------------------------------------------------
+
+  comparison_table <- purrr::map_dfr(evaluations_ok, function(ev) {
+    tibble::tibble(
+      candidate      = ev$candidate_key,
+      response_model = ev$response_model,
+      AICc           = ev$aicc,
+      p_dispersion   = ev$p_dispersion,
+      p_uniformity   = ev$p_uniformity,
+      p_outliers     = ev$p_outliers,
+      n_fail         = ev$n_fail
+    )
+  })
+
+
+  # --------------------------------------------------------------------------
+  # Select the winning candidate
+  # --------------------------------------------------------------------------
+  # Rule: fewest failing structural tests (dispersion, uniformity); on a tie,
+  # lowest AICc; on a further tie, prefer the raw scale (parsimony).
+
+  if (length(evaluations_ok) == 1) {
+
+    winner <- evaluations_ok[[1]]
+    transformation_reason <- "No distinct candidate transformation: variable modelled on its single scale."
+
+  } else {
+
+    ranked <- comparison_table %>%
+      dplyr::mutate(
+        is_raw = candidate == "raw",
+        rank_key = paste(n_fail, AICc)
+      ) %>%
+      dplyr::arrange(n_fail, AICc, dplyr::desc(is_raw))
+
+    best_candidate_key <- ranked$candidate[1]
+    winner <- evaluations_ok[[best_candidate_key]]
+
+    row_raw <- comparison_table %>% dplyr::filter(candidate == "raw")
+    row_log <- comparison_table %>% dplyr::filter(candidate == "log")
+
+    if (nrow(row_raw) == 1 && nrow(row_log) == 1) {
+      if (row_raw$n_fail != row_log$n_fail) {
+        transformation_reason <- paste0(
+          "Choice based on DHARMa tests: ", best_candidate_key,
+          " has fewer significant tests (dispersion/uniformity) ",
+          "(", ifelse(best_candidate_key == "raw", row_raw$n_fail, row_log$n_fail), " failure(s) vs ",
+          ifelse(best_candidate_key == "raw", row_log$n_fail, row_raw$n_fail), ")."
+        )
+      } else if (abs(row_raw$AICc - row_log$AICc) > 2) {
+        transformation_reason <- paste0(
+          "DHARMa tests equivalent between scales; choice based on the lowest ",
+          "AICc (", best_candidate_key, ")."
+        )
+      } else {
+        transformation_reason <- paste0(
+          "DHARMa tests and AICc equivalent between scales; raw scale kept ",
+          "by parsimony."
+        )
+      }
+    } else {
+      transformation_reason <- paste0("Selected candidate: ", best_candidate_key, ".")
     }
+  }
+
+  response_model <- winner$response_model
+  transformation_chosen <- winner$candidate_key
+  preliminary_model <- winner$model
+  dharma_res <- winner$dharma
+  full_formula <- winner$formula
+
+  p_dispersion <- winner$p_dispersion
+  p_uniformity <- winner$p_uniformity
+  p_outliers   <- winner$p_outliers
+
+  singular_model <- lme4::isSingular(preliminary_model, tol = 1e-4)
+
+  scaled_residuals <- dharma_res$scaledResiduals
+
+  if (length(scaled_residuals) != nrow(df_common)) {
+    stop(
+      "The number of DHARMa residuals does not match the number of observations for ",
+      response, " in ", sp_name, "."
+    )
+  }
+
+
+  # --------------------------------------------------------------------------
+  # Outlier removal decision — CONDITIONAL on the DHARMa tests
+  # --------------------------------------------------------------------------
+
+  lower_threshold <- alpha_outlier / 2
+  upper_threshold <- 1 - alpha_outlier / 2
+
+  problem_detected <- any(
+    c(p_dispersion, p_uniformity, p_outliers) < 0.05,
+    na.rm = TRUE
   )
-  
-  # M1 = modèle avec hétéroscédasticité par site
-  M1 <- tryCatch(
-    nlme::lme(
-      fixed = f_fixed,
-      random = ~1 | base_id,
-      weights = nlme::varIdent(form = ~1 | site),
-      data = data_local,
-      control = nlme::lmeControl(opt = "optim")
+
+  df_common <- df_common %>%
+    dplyr::mutate(
+      dharma_scaled_residual = scaled_residuals,
+      dharma_outlier =
+        problem_detected & (
+          dharma_scaled_residual < lower_threshold |
+            dharma_scaled_residual > upper_threshold
+        )
+    )
+
+  outlier_rows <- df_common %>% dplyr::filter(dharma_outlier)
+
+  df_clean <- df_common %>%
+    dplyr::filter(!dharma_outlier) %>%
+    droplevels()
+
+  n_excluded <- nrow(outlier_rows)
+  n_clean <- nrow(df_clean)
+
+  outlier_removal_reason <- if (!problem_detected) {
+    "No exclusion: the DHARMa tests (dispersion, uniformity, outliers) detect no significant problem (p >= 0.05) on the selected model."
+  } else if (n_excluded == 0) {
+    "One DHARMa test is significant, but no observation exceeds the extreme-residual threshold."
+  } else {
+    paste0(
+      "Exclusion applied: at least one significant DHARMa test (p < 0.05) ",
+      "on the selected model (dispersion p = ", signif(p_dispersion, 3),
+      ", uniformity p = ", signif(p_uniformity, 3),
+      ", outliers p = ", signif(p_outliers, 3), ")."
+    )
+  }
+
+
+  # --------------------------------------------------------------------------
+  # DHARMa test table (selected model, for export/report)
+  # --------------------------------------------------------------------------
+
+  tests_table <- tibble::tibble(
+    test = c("Dispersion", "Outliers", "Uniformity"),
+    statistic = c(
+      extract_test_value(winner$tests$dispersion, "statistic"),
+      extract_test_value(winner$tests$outliers, "statistic"),
+      extract_test_value(winner$tests$uniformity, "statistic")
     ),
-    error = function(e) {
-      message("❌ varIdent failed for ", resp, " [", sp_name, "]: ", e$message)
-      return(NULL)
-    }
+    p_value = c(p_dispersion, p_outliers, p_uniformity)
   )
-  
-  # 4) Comparaison AIC -------------------------------------------------------
-  a0 <- AIC(M0)
-  a1 <- AIC(M1)
-  delta <- a1 - a0
-  
-  message("\n📌 LME varIdent — ", resp, " [", sp_name, "]")
-  message("AIC(M0)           = ", round(a0, 2))
-  message("AIC(M1 varIdent)  = ", round(a1, 2))
-  message("ΔAIC = ", round(delta, 2), 
-          ifelse(delta < 0, " ✔ varIdent improves the model", " ✖ no improvement"))
-  
-  # 5) Diagnostic plots ------------------------------------------------------
-  out_dir <- file.path(diag_out_dir, "LME_varIdent", sp_name, resp)
-  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-  
-  # Plot Residuals vs Fitted
-  png(file.path(out_dir, "residuals_vs_fitted.png"), 1200, 900)
-  plot(fitted(M1), resid(M1), pch = 16,
-       main = paste("Residuals vs Fitted — LME varIdent", "-", sp_name),
-       xlab = "Fitted", ylab = "Residuals")
-  abline(h = 0, lty = 2)
-  dev.off()
-  
-  # Plot QQplot
-  png(file.path(out_dir, "qqplot.png"), 1200, 900)
-  qqnorm(resid(M1), main = paste("QQplot residuals — LME varIdent", "-", sp_name))
-  qqline(resid(M1))
-  dev.off()
-  
-  # Plot variance by site
-  png(file.path(out_dir, "var_by_site.png"), 1200, 900)
-  boxplot(resid(M1) ~ data_local$site,
-          main = paste("Residual spread by site — LME varIdent", "-", sp_name))
-  dev.off()
-  
-  # 6) Sortie clean ----------------------------------------------------------
-  return(list(
-    species = sp_name,
-    response = resp,
-    M0 = M0,
-    M1 = M1,
-    AIC_M0 = a0,
-    AIC_M1 = a1,
-    deltaAIC = delta
-  ))
+
+
+  # --------------------------------------------------------------------------
+  # Output folders and paths
+  # --------------------------------------------------------------------------
+
+  response_dir <- file.path(out_dir, sp_name, response)
+  dir.create(response_dir, recursive = TRUE, showWarnings = FALSE)
+
+  diagnostic_png <- file.path(response_dir, paste0(sp_name, "_", response, "_diagnostics.png"))
+  outlier_csv    <- file.path(response_dir, paste0(sp_name, "_", response, "_outliers.csv"))
+  clean_csv      <- file.path(response_dir, paste0(sp_name, "_", response, "_clean_data.csv"))
+  tests_csv      <- file.path(response_dir, paste0(sp_name, "_", response, "_DHARMa_tests.csv"))
+  comparison_csv <- file.path(response_dir, paste0(sp_name, "_", response, "_transformation_comparison.csv"))
+  report_txt     <- file.path(response_dir, paste0(sp_name, "_", response, "_report.txt"))
+
+
+  # --------------------------------------------------------------------------
+  # Diagnostic figure (selected model)
+  # --------------------------------------------------------------------------
+
+  fitted_values <- stats::fitted(preliminary_model)
+  raw_residuals <- stats::residuals(preliminary_model)
+
+  grDevices::png(filename = diagnostic_png, width = 1800, height = 600, res = 150)
+  graphics::par(mfrow = c(1, 3), mar = c(5, 4, 3, 1))
+
+  graphics::plot(
+    fitted_values, raw_residuals, pch = 16, cex = 0.7,
+    xlab = "Fitted values", ylab = "Residuals",
+    main = paste("Residuals vs fitted", sp_name, response_model, sep = "\n")
+  )
+  graphics::abline(h = 0, col = "grey60", lty = 2)
+  if (length(unique(fitted_values)) > 1) {
+    graphics::lines(stats::lowess(fitted_values, raw_residuals), col = "red", lwd = 2)
+  }
+
+  sqrt_abs_residuals <- sqrt(abs(raw_residuals))
+  graphics::plot(
+    fitted_values, sqrt_abs_residuals, pch = 16, cex = 0.7,
+    xlab = "Fitted values", ylab = expression(sqrt("|Residuals|")),
+    main = "Scale-location"
+  )
+  if (length(unique(fitted_values)) > 1) {
+    graphics::lines(stats::lowess(fitted_values, sqrt_abs_residuals), col = "red", lwd = 2)
+  }
+
+  DHARMa::plotQQunif(dharma_res, main = "DHARMa QQ-uniform")
+
+  grDevices::dev.off()
+
+
+  # --------------------------------------------------------------------------
+  # CSV exports
+  # --------------------------------------------------------------------------
+
+  outlier_export <- outlier_rows %>%
+    dplyr::select(dplyr::any_of(unique(c(
+      "sample_id", "base_id", "replica", "species", "site", "ont",
+      response, response_model, "dharma_scaled_residual", "dharma_outlier"
+    ))))
+
+  clean_export <- df_clean %>%
+    dplyr::select(dplyr::any_of(unique(c(
+      "sample_id", "base_id", "replica", "species", "site", "ont",
+      response, response_model, "dharma_scaled_residual"
+    ))))
+
+  readr::write_csv(outlier_export, outlier_csv)
+  readr::write_csv(clean_export, clean_csv)
+  readr::write_csv(tests_table, tests_csv)
+  readr::write_csv(comparison_table, comparison_csv)
+
+
+  # --------------------------------------------------------------------------
+  # Text report
+  # --------------------------------------------------------------------------
+
+  capture.output(
+    {
+      cat("INTRASPECIFIC LMM DIAGNOSTICS\n\n")
+
+      cat("Species:", sp_name, "\n")
+      cat("Raw response:", response, "\n")
+      cat("Model response (selected):", response_model, "\n")
+      cat("Formula:", deparse(full_formula), "\n\n")
+
+      cat("--- TRANSFORMATION ---\n")
+      cat("Candidates evaluated:", paste(comparison_table$candidate, collapse = ", "), "\n")
+      print(comparison_table)
+      cat("Selected transformation:", transformation_chosen, "(", response_model, ")\n")
+      cat("Reason:", transformation_reason, "\n\n")
+
+      cat("Number of sites:", n_sites, "\n")
+      cat("Number of individuals:", n_individuals, "\n")
+      cat("Initial observations (common sample):", n_initial, "\n")
+      cat("Singular preliminary model:", singular_model, "\n\n")
+
+      cat("--- OUTLIERS ---\n")
+      cat("Problem detected by the DHARMa tests:", problem_detected, "\n")
+      cat("Exclusion decision reason:", outlier_removal_reason, "\n")
+      cat("Excluded observations:", n_excluded, "\n")
+      cat("Final observations:", n_clean, "\n")
+      cat("Percentage excluded:", round(100 * n_excluded / n_initial, 3), "%\n")
+      cat("DHARMa thresholds:", lower_threshold, "and", upper_threshold, "\n\n")
+
+      cat("MODEL SUMMARY\n\n")
+      print(summary(preliminary_model))
+
+      cat("\nDHARMa TESTS (selected model)\n\n")
+      print(tests_table)
+    },
+    file = report_txt
+  )
+
+
+  # --------------------------------------------------------------------------
+  # Console messages
+  # --------------------------------------------------------------------------
+
+  if (verbose) {
+    message("\nDiagnostic: ", sp_name, " / ", response)
+    message("  Selected transformation: ", transformation_chosen, " (", response_model, ")")
+    message("  ", transformation_reason)
+    message("  Observations (common sample): ", n_initial)
+    message("  Problem detected (DHARMa tests): ", problem_detected)
+    message("  ", outlier_removal_reason)
+    message("  Excluded observations: ", n_excluded)
+    message("  Final observations: ", n_clean)
+    message("  Singular model: ", singular_model)
+    message("  Dispersion p = ", signif(p_dispersion, 4))
+    message("  Outliers p = ", signif(p_outliers, 4))
+    message("  Uniformity p = ", signif(p_uniformity, 4))
+    message(strrep("-", 60))
+  }
+
+
+  # --------------------------------------------------------------------------
+  # Returned object
+  # --------------------------------------------------------------------------
+
+  invisible(
+    list(
+      species = sp_name,
+      response = response,
+      response_model = response_model,
+
+      transformation_chosen = transformation_chosen,
+      transformation_reason = transformation_reason,
+      comparison_table = comparison_table,
+
+      outliers_removed = problem_detected && n_excluded > 0,
+      outlier_removal_reason = outlier_removal_reason,
+
+      formula = full_formula,
+      preliminary_model = preliminary_model,
+      singular_model = singular_model,
+
+      dharma = dharma_res,
+      tests = tests_table,
+
+      df_initial = df_common,
+      df_clean = df_clean,
+      excluded = outlier_export,
+
+      n_initial = n_initial,
+      n_excluded = n_excluded,
+      n_clean = n_clean,
+
+      diagnostic_png = diagnostic_png,
+      outlier_csv = outlier_csv,
+      clean_csv = clean_csv,
+      tests_csv = tests_csv,
+      comparison_csv = comparison_csv,
+      report_txt = report_txt
+    )
+  )
 }
