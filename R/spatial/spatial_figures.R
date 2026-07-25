@@ -1187,7 +1187,10 @@ plot_getis_map_gi_only <- function(getis_df,
     ggplot2::theme(
       panel.grid.minor = ggplot2::element_blank(),
       legend.position  = "right",
-      legend.key.size  = ggplot2::unit(0.55, "cm"),
+      legend.key.size  = ggplot2::unit(0.65, "cm"),
+      legend.text      = ggplot2::element_text(size = 9.5),
+      legend.title     = ggplot2::element_text(size = 10.5, face = "bold"),
+      legend.spacing.y = ggplot2::unit(0.15, "cm"),
       plot.title       = ggplot2::element_text(face = "bold", size = 11,
                                                colour = species_pal[species_key])
     ) +
@@ -1332,7 +1335,10 @@ plot_getis_map_gistar_only <- function(getis_df,
     ggplot2::theme(
       panel.grid.minor = ggplot2::element_blank(),
       legend.position  = "right",
-      legend.key.size  = ggplot2::unit(0.55, "cm"),
+      legend.key.size  = ggplot2::unit(0.65, "cm"),
+      legend.text      = ggplot2::element_text(size = 9.5),
+      legend.title     = ggplot2::element_text(size = 10.5, face = "bold"),
+      legend.spacing.y = ggplot2::unit(0.15, "cm"),
       plot.title       = ggplot2::element_text(
         face = "bold", size = 11,
         colour = species_pal[species_key]
