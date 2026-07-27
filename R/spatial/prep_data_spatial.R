@@ -7,7 +7,7 @@
 #   3. UTM projection of coordinates
 #   4. Ring-ditch (MC) centre coordinates
 #   5. Distance of each individual to its site centre
-#   6. Site-level spatial threshold (empirical enclosure radius)
+#   6. Site-level spatial threshold (enclosure polygon radius)
 #   7. Coordinates split by site (for the spatial weight matrices)
 # ==============================================================================
 
@@ -287,38 +287,43 @@ add_distance_to_centers <- function(df, centers_m) {
 }
 
 # ------------------------------------------------------------------------------
-# 6. SITE-LEVEL SPATIAL THRESHOLD (EMPIRICAL ENCLOSURE RADIUS)
+# 6. SITE-LEVEL SPATIAL THRESHOLD (ENCLOSURE POLYGON RADIUS)
 # ------------------------------------------------------------------------------
 
-#' Compute the empirical enclosure radius for each site
+#' Equivalent-area radius of the ring-ditch enclosure, per site
 #'
-#' The threshold is defined as the maximum distance to the site centre among
-#' individuals located "within enclosure" — i.e. the empirical radius of the
-#' ring-ditch structure at that site.
+#' The spatial threshold used by the `topo` matrix (Getis-Ord) is the radius of
+#' the circle with the SAME AREA as the enclosure polygon, r = sqrt(area / pi).
+#' It is computed directly from the RD enclosure POLYGON geometry — independent
+#' of palm sampling and of the polygon's vertex density — which is more
+#' defensible than the maximum palm distance-to-centre used previously.
 #'
-#' @param df            A data.frame with `enclosure_col`, `dist_col` and
-#'                       `site_col`.
-#' @param enclosure_col  Name of the column flagging enclosure membership.
-#' @param within_value   Value of `enclosure_col` denoting "within enclosure".
-#' @param dist_col       Name of the distance-to-centre column.
-#' @param site_col       Name of the site column.
+#' @param xls_rd   Path to the "RD centers_enclosures" workbook.
+#' @param sites    Sites with an enclosure polygon (default GALB / MC87 / NOUR).
+#' @param crs_utm  Projected CRS for the area computation (UTM 22N, metres).
 #'
-#' @return A data.frame with columns `site`, `spatial_threshold_m`.
-build_thresholds_by_site <- function(df,
-                                     enclosure_col = "ring_ditch_enclosure",
-                                     within_value  = "within enclosure",
-                                     dist_col      = "distance_rd",
-                                     site_col      = "site") {
-  
-  stopifnot(all(c(site_col, enclosure_col, dist_col) %in% names(df)))
-  
-  df |>
-    filter(.data[[enclosure_col]] == within_value) |>
-    group_by(.data[[site_col]]) |>
-    summarise(
-      spatial_threshold_m = max(.data[[dist_col]], na.rm = TRUE),
-      .groups = "drop"
-    )
+#' @return data.frame(site, r_eqarea_m, spatial_threshold_m); the threshold
+#'   equals the equivalent-area radius (band d = r).
+compute_enclosure_radius <- function(xls_rd,
+                                     sites   = c("GALB", "MC87", "NOUR"),
+                                     crs_utm = 32622) {
+  stopifnot(requireNamespace("readxl", quietly = TRUE),
+            requireNamespace("sf",     quietly = TRUE))
+
+  LON <- "Longitude X (E) degré décimal WGS84"
+  LAT <- "Latitude Y (N) degré décimal WGS84"
+  rd  <- readxl::read_excel(xls_rd)
+
+  dplyr::bind_rows(lapply(sites, function(s) {
+    pp   <- as.data.frame(rd[rd$Site == s & rd$Type == "RD enclosure polygon",
+                             c(LON, LAT)])
+    ring <- as.matrix(pp)                                # col1 = lon (x), col2 = lat (y)
+    if (any(ring[1, ] != ring[nrow(ring), ])) ring <- rbind(ring, ring[1, ])
+    poly <- sf::st_transform(
+      sf::st_sfc(sf::st_polygon(list(ring)), crs = 4326), crs_utm)
+    r <- round(sqrt(as.numeric(sf::st_area(poly)) / pi), 1)
+    data.frame(site = s, r_eqarea_m = r, spatial_threshold_m = r)
+  }))
 }
 
 # ------------------------------------------------------------------------------

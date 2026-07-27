@@ -8,7 +8,6 @@
 #   build_wetland_zones()                            E. oleracea wetland polygons
 #   table_moran_by_category() / export_moran_tables_png()   Moran tables
 #   plot_getis_map_gi_only() / plot_getis_map_gistar_only() + *_all_* wrappers
-#   plot_residual_maps()                             LMM residual maps
 #   plot_gls_spatial()                               GLS scatter + coefficient maps
 #   plot_swm_connectivity() / plot_all_swm_connectivity()   SWM graphs
 #   plot_ont_mechanical_maps()                       ontogeny bubble maps
@@ -1216,169 +1215,6 @@ export_moran_tables_png <- function(moran_df, export_dir, p_col = "P_mc",
   .save_table_png(df_tab,    "Moran's I — full table",          "moran_table_complet.png",    dpi)
   .save_table_png(df_signif, "Moran's I — significant results", "moran_table_significatif.png", dpi)
 }
-# ============================================================================
-# plot_residual_maps
-# One panel per response, one sub-panel per site (like the other maps in the
-# pipeline): topo, wetland, ring-ditch, MC centre, residual as a diverging
-# fill (blue/red), size ∝ |residual|, collected legend, optional Moran
-# annotation (from PART 5B) directly in the subtitle.
-# ============================================================================
-
-plot_residual_maps <- function(df,
-                               lmm_results,
-                               responses,
-                               sites,
-                               species_pal        = NULL,
-                               mc_centers         = NULL,
-                               topo_by_site       = NULL,
-                               wetland_zones      = NULL,
-                               residual_moran_df  = NULL,
-                               export_dir,
-                               dpi = 600) {
-  
-  if (!requireNamespace("patchwork", quietly = TRUE)) stop("patchwork required")
-  
-  plots_out <- list()
-  
-  for (resp in responses) {
-    
-    panel_list <- list()
-    
-    resid_all <- c()
-    for (st in sites) {
-      mod <- lmm_results[[paste(st, resp, sep = "_")]]$model
-      if (!is.null(mod)) resid_all <- c(resid_all, residuals(mod))
-    }
-    if (length(resid_all) == 0) next
-    lim <- max(abs(resid_all), na.rm = TRUE)
-    
-    for (st in sites) {
-      
-      key <- paste(st, resp, sep = "_")
-      mod <- lmm_results[[key]]$model
-      if (is.null(mod)) next
-      
-      model_data <- model.frame(mod)
-      used_rows  <- as.numeric(rownames(model_data))
-      df_used    <- df[used_rows, ]
-      
-      if (nrow(df_used) != length(residuals(mod))) {
-        warning("Mismatch for ", key, " — skipped")
-        next
-      }
-      df_used$residual <- residuals(mod)
-      
-      if (!all(c("X_m", "Y_m") %in% names(df_used))) {
-        warning("Missing coordinates for ", key, " — skipped")
-        next
-      }
-      
-      has_wetland <- !is.null(wetland_zones) && !is.null(wetland_zones[[st]])
-      has_rd      <- !is.null(topo_by_site) && !is.null(topo_by_site[[st]]) &&
-        !is.null(topo_by_site[[st]]$rd_line_sf)
-      has_center  <- !is.null(mc_centers) &&
-        nrow(dplyr::filter(mc_centers, site == st)) > 0
-      
-      p <- ggplot2::ggplot()
-      
-      if (!is.null(topo_by_site) && !is.null(topo_by_site[[st]]))
-        for (lyr in topo_by_site[[st]]$layers_path) p <- p + lyr
-      
-      if (has_wetland) {
-        wl <- .add_wetland_layer(wetland_zones[[st]], use_sf = FALSE, order = 5)
-        p  <- p + wl$geom + wl$dummy + wl$fill_scale
-      }
-      
-      if (has_rd) {
-        p  <- p + ggnewscale::new_scale("colour")
-        rd <- .add_rd_enclosure_layers(topo_by_site[[st]]$rd_line_sf, use_sf = FALSE, order = 2)
-        p  <- p + rd$geom + rd$colour_scale + rd$linetype_scale
-      }
-      
-      p <- p + ggnewscale::new_scale("fill")
-      
-      p <- p +
-        ggplot2::geom_point(
-          data    = df_used,
-          mapping = ggplot2::aes(x = X_m, y = Y_m, fill = residual,
-                                 size = abs(residual)),
-          shape = 21, colour = "grey20", stroke = 0.3, alpha = 0.88,
-          inherit.aes = FALSE, key_glyph = "point"
-        ) +
-        ggplot2::scale_fill_gradient2(
-          low = "#2166AC", mid = "white", high = "#B2182B",
-          midpoint = 0, limits = c(-lim, lim),
-          name  = "Residual\n(standardised)",
-          guide = ggplot2::guide_colorbar(
-            order = 1, barheight = ggplot2::unit(5, "cm"),
-            barwidth = ggplot2::unit(0.7, "cm")
-          )
-        ) +
-        ggplot2::scale_size_continuous(range = c(1.2, 6), guide = "none")
-      
-      if (has_center) {
-        p    <- p + ggnewscale::new_scale("colour")
-        mc_l <- .add_rd_center_layers(mc_centers, st, order = 3)
-        p    <- p + mc_l$geom + mc_l$shape_scale + mc_l$colour_scale
-      }
-      
-      moran_lab <- NULL
-      if (!is.null(residual_moran_df)) {
-        mr <- residual_moran_df |> dplyr::filter(site == st, response == resp)
-        if (nrow(mr) > 0)
-          moran_lab <- sprintf("Moran I = %.3f, p = %.4f%s",
-                               mr$Moran_I[1], mr$P_value[1],
-                               ifelse(mr$SAC_present[1], " [!]", ""))
-      }
-      
-      p <- p +
-        ggplot2::coord_fixed() +
-        ggplot2::labs(
-          title    = st,
-          subtitle = paste0("n = ", nrow(df_used),
-                            if (!is.null(moran_lab)) paste0("  |  ", moran_lab) else "")
-        ) +
-        ggplot2::theme_bw(base_size = 11) +
-        ggplot2::theme(
-          panel.grid.minor = ggplot2::element_blank(),
-          plot.title        = ggplot2::element_text(face = "bold", size = 12, hjust = 0.5),
-          plot.subtitle     = ggplot2::element_text(size = 8.5, colour = "grey40", hjust = 0.5),
-          legend.position   = "right"
-        )
-      
-      panel_list[[st]] <- p
-    }
-    
-    if (length(panel_list) == 0) next
-    
-    fig <- patchwork::wrap_plots(panel_list, nrow = 1) +
-      patchwork::plot_layout(guides = "collect") +
-      patchwork::plot_annotation(
-        title    = RESPONSE_LABELS_LONG[resp],
-        subtitle = "LMM residuals (trait ~ distance_rd + ont + (1|species)) \u2014 size \u221d |residual|",
-        theme = ggplot2::theme(
-          plot.title    = ggplot2::element_text(face = "bold", size = 14, hjust = 0.5),
-          plot.subtitle = ggplot2::element_text(size = 9, colour = "grey40", hjust = 0.5)
-        )
-      )
-    
-    plots_out[[resp]] <- fig
-    
-    if (!is.null(export_dir)) {
-      if (!dir.exists(export_dir)) dir.create(export_dir, recursive = TRUE)
-      ggplot2::ggsave(
-        file.path(export_dir, paste0("residual_map_", resp, ".png")),
-        plot = fig, width = max(10, length(panel_list) * 5), height = 7,
-        dpi = dpi, bg = "white"
-      )
-      cat("[OK] residual_map_", resp, ".png exported\n", sep = "")
-    }
-    
-    print(fig)
-  }
-  
-  invisible(plots_out)
-}
 
 # =============================================================================
 # plot_gls_spatial: scatter plots with correct data
@@ -1819,16 +1655,41 @@ plot_gls_spatial <- function(gls_results,
 # per species x site
 # ============================================================================
 
+# ----------------------------------------------------------------------------
+# .raw_edge_weight — raw (un-standardised) spatial weight as a function of edge
+# distance, per SWM family. Used for the connectivity line width so that
+# thickness reflects each matrix's DISTANCE DECAY (1/d, 1/d^2, exp(-d/tau)),
+# not the row-standardised weight (which is confounded by the number of
+# neighbours). For exponential families tau is recomputed from the coordinates
+# exactly as the builder does; expdecay_topo uses the enclosure threshold `thr`.
+# ----------------------------------------------------------------------------
+.raw_edge_weight <- function(d, swm_name, coords, thr = NA_real_) {
+  if (swm_name %in% c("inv_dist1", "min_conn1", "topo")) return(1 / d)
+  if (swm_name %in% c("inv_dist2", "min_conn2"))         return(1 / d^2)
+  if (grepl("^expdecay", swm_name)) {
+    knn1 <- spdep::knn2nb(spdep::knearneigh(coords, k = 1))
+    nnd  <- unlist(spdep::nbdists(knn1, coords))
+    tau  <- switch(swm_name,
+                   expdecay_auto    = mean(nnd),
+                   expdecay_topo    = thr,
+                   NA_real_)
+    if (!is.finite(tau) || tau <= 0) return(1 / d)   # safe fallback
+    return(exp(-d / tau))
+  }
+  1 / d   # default
+}
+
 plot_swm_connectivity <- function(df,
                                   valid_keys,
                                   swm_list,
-                                  swm_name      = "SWM",
-                                  species_pal   = NULL,
-                                  mc_centers    = NULL,
-                                  topo_by_site  = NULL,
-                                  wetland_zones = NULL,
-                                  export_dir    = NULL,
-                                  dpi           = 600) {
+                                  swm_name           = "SWM",
+                                  species_pal        = NULL,
+                                  mc_centers         = NULL,
+                                  topo_by_site       = NULL,
+                                  wetland_zones      = NULL,
+                                  thresholds_by_site = NULL,
+                                  export_dir         = NULL,
+                                  dpi                = 600) {
   
   plots_out <- list()
   
@@ -1871,7 +1732,16 @@ plot_swm_connectivity <- function(df,
     edges <- edges |>
       dplyr::mutate(key_edge = paste(pmin(from, to), pmax(from, to), sep = "-")) |>
       dplyr::distinct(key_edge, .keep_all = TRUE)
-    
+
+    # Raw distance-based weight for the line width (Option B): reflects the
+    # matrix's distance decay, not the row-standardised weight w_ij.
+    thr_site <- if (!is.null(thresholds_by_site))
+      thresholds_by_site$spatial_threshold_m[thresholds_by_site$site == st] else NA_real_
+    if (length(thr_site) != 1) thr_site <- NA_real_
+    edges$d_edge <- sqrt((edges$x_to - edges$x_from)^2 + (edges$y_to - edges$y_from)^2)
+    edges$raw_w  <- .raw_edge_weight(edges$d_edge, swm_name,
+                                     as.matrix(df_ss[, c("X_m", "Y_m")]), thr_site)
+
     degree_df <- data.frame(
       node   = seq_len(nrow(df_ss)),
       X_m    = df_ss$X_m,
@@ -1922,14 +1792,14 @@ plot_swm_connectivity <- function(df,
         mapping = ggplot2::aes(
           x = x_from, y = y_from,
           xend = x_to, yend = y_to,
-          linewidth = weight
+          linewidth = raw_w
         ),
         colour  = sp_col,
         alpha   = 0.45,
         lineend = "round"
       ) +
       ggplot2::scale_linewidth_continuous(
-        name  = "Weight (w_ij)",
+        name  = "Raw weight\n(distance decay)",
         range = c(0.3, 2.5)
       )
     
@@ -2030,7 +1900,7 @@ plot_swm_connectivity <- function(df,
 # ============================================================================
 # plot_all_swm_connectivity — multi-matrix wrapper over plot_swm_connectivity
 # Iterates over all candidate matrices (including exponential decay
-# expdecay_bio / expdecay_auto) and produces one connectivity map per
+# expdecay_topo / expdecay_auto) and produces one connectivity map per
 # matrix x species/site combination, stored in a per-matrix sub-folder.
 # Also returns a comparison table (n edges, mean degree, % isolated) —
 # useful to visually justify the SWM choice alongside the statistical
@@ -2040,12 +1910,13 @@ plot_swm_connectivity <- function(df,
 plot_all_swm_connectivity <- function(df,
                                       valid_keys,
                                       swm_candidates,
-                                      species_pal   = NULL,
-                                      mc_centers    = NULL,
-                                      topo_by_site  = NULL,
-                                      wetland_zones = NULL,
-                                      export_dir    = NULL,
-                                      dpi           = 600) {
+                                      species_pal        = NULL,
+                                      mc_centers         = NULL,
+                                      topo_by_site       = NULL,
+                                      wetland_zones      = NULL,
+                                      thresholds_by_site = NULL,
+                                      export_dir         = NULL,
+                                      dpi                = 600) {
   
   all_plots    <- list()
   summary_rows <- list()
@@ -2057,16 +1928,17 @@ plot_all_swm_connectivity <- function(df,
     export_sub <- if (!is.null(export_dir)) file.path(export_dir, swm_name) else NULL
     
     plots_swm <- plot_swm_connectivity(
-      df            = df,
-      valid_keys    = valid_keys,
-      swm_list      = swm_candidates[[swm_name]],
-      swm_name      = swm_name,
-      species_pal   = species_pal,
-      mc_centers    = mc_centers,
-      topo_by_site  = topo_by_site,
-      wetland_zones = wetland_zones,
-      export_dir    = export_sub,
-      dpi           = dpi
+      df                 = df,
+      valid_keys         = valid_keys,
+      swm_list           = swm_candidates[[swm_name]],
+      swm_name           = swm_name,
+      species_pal        = species_pal,
+      mc_centers         = mc_centers,
+      topo_by_site       = topo_by_site,
+      wetland_zones      = wetland_zones,
+      thresholds_by_site = thresholds_by_site,
+      export_dir         = export_sub,
+      dpi                = dpi
     )
     
     all_plots[[swm_name]] <- plots_swm

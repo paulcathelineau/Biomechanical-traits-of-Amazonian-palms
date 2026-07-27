@@ -3,8 +3,7 @@
 #
 # Spatial models and tests: construction of spatial weight matrices (SWM),
 # global Moran tests, Getis-Ord, SWM/MEM selection (Bauman 2018), per-site
-# LMMs, species-vs-distance disentangling, and per-species x site spatial
-# GLS.
+# LMMs, distance/ontogeny R2 decomposition, and per-species x site spatial GLS.
 #
 # File structure:
 #   0. Generic internal helpers (parsing, lookup, permutation, p-values,
@@ -14,7 +13,7 @@
 #   3. Getis-Ord (Gi / Gi*)
 #   4. SWM/MEM selection (Bauman 2018)
 #   5. Per-site LMM
-#   6. Species vs distance disentangling
+#   6. Species vs distance disentangling (R2 decomposition engine)
 #   7. Per-species x site spatial GLS
 # ==============================================================================
 
@@ -43,9 +42,9 @@ library(igraph)
 # ------------------------------------------------------------------------------
 .matrix_category <- function(matrix_col) {
   dplyr::case_when(
-    matrix_col %in% c("min_conn1", "min_conn2")      ~ "Minimum connected distance",
-    matrix_col == "bio"                                ~ "Biological threshold",
-    matrix_col %in% c("expdecay_bio", "expdecay_auto") ~ "Exponential decay",
+    matrix_col %in% c("min_conn1", "min_conn2")         ~ "Minimum connected distance",
+    matrix_col == "topo"                                ~ "Topographic threshold",
+    matrix_col %in% c("expdecay_topo", "expdecay_auto") ~ "Exponential decay",
     TRUE                                               ~ "Other"
   )
 }
@@ -733,7 +732,7 @@ summarize_swm_mem_selection <- function(swm_selection) {
     "[OK] %d / %d combinations with significant spatial structure (Sid\u00e1k + forward.sel)\n\n",
     n_sig, n_total
   ))
-  
+
   out
 }
 
@@ -1022,13 +1021,13 @@ run_species_distance_disentangling <- function(df,
         )
         
         cat(sprintf(
-          "    \U0001F4CA n=%d | r_col=%.2f | \u03b2_part=%.3f | \u03b2_raw=%.3f | p_param=%.4f | p_perm=%.4f\n",
+          "    [i] n=%d | r_col=%.2f | \u03b2_part=%.3f | \u03b2_raw=%.3f | p_param=%.4f | p_perm=%.4f\n",
           nrow(df_r), ifelse(is.na(r_dist_ont), 0, r_dist_ont),
           observed_effect, ifelse(is.na(effect_dist_brut), NA, effect_dist_brut),
           observed_p, ifelse(is.na(perm$p_value), NA, perm$p_value)
         ))
         cat(sprintf(
-          "    \U0001F4D0 R\u00b2_full=%.3f | R\u00b2_dist_uniq=%.3f | R\u00b2_ont_uniq=%.3f | R\u00b2_shared=%.3f\n",
+          "    [i] R\u00b2_full=%.3f | R\u00b2_dist_uniq=%.3f | R\u00b2_ont_uniq=%.3f | R\u00b2_shared=%.3f\n",
           r2_full, ifelse(is.na(r2_dist_unique), NA, r2_dist_unique),
           ifelse(is.na(r2_ont_unique), NA, r2_ont_unique), ifelse(is.na(r2_shared), NA, r2_shared)
         ))
@@ -1037,190 +1036,6 @@ run_species_distance_disentangling <- function(df,
   }
   
   results
-}
-
-# ------------------------------------------------------------------------------
-# summary_species_distance — summary table with Holm correction.
-# ------------------------------------------------------------------------------
-summary_species_distance <- function(disentangling_results, alpha = 0.05) {
-  
-  summary_list <- lapply(names(disentangling_results), function(key) {
-    
-    res <- disentangling_results[[key]]
-    
-    confounding_risk <- dplyr::case_when(
-      is.na(res$p_spatial_lrt) ~ "UNCLEAR",
-      res$p_spatial_lrt >= alpha ~ "NO SPATIAL EFFECT",
-      res$p_spatial_lrt <  alpha & !is.na(res$perm_p_value) & res$perm_p_value >= alpha ~ "LOW - effect robust",
-      res$p_spatial_lrt <  alpha & !is.na(res$perm_p_value) & res$perm_p_value <  alpha ~ "HIGH - spatially structured",
-      TRUE ~ "UNCLEAR"
-    )
-    
-    data.frame(
-      site = res$site, species = res$species, response = res$response, n = res$n,
-      r_dist_ont         = round(.safe_value(res$r_dist_ont), 3),
-      p_cor_dist_ont      = round(.safe_value(res$p_cor_dist_ont), 4),
-      collinearity_flag   = isTRUE(res$collinearity_flag),
-      effect_dist_partial = round(.safe_value(res$effect_distance_partial), 3),
-      effect_dist_brut     = round(.safe_value(res$effect_distance_brut), 3),
-      p_parametric         = round(.safe_value(res$p_distance_parametric), 4),
-      p_lrt_spatial         = round(.safe_value(res$p_spatial_lrt), 4),
-      p_lrt_ont              = round(.safe_value(res$p_ont_lrt), 4),
-      p_permutation           = round(.safe_value(res$perm_p_value), 4),
-      r2_full          = round(.safe_value(res$r2_full), 3),
-      r2_dist_unique    = round(.safe_value(res$r2_dist_unique), 3),
-      r2_ont_unique      = round(.safe_value(res$r2_ont_unique), 3),
-      r2_shared           = round(.safe_value(res$r2_shared), 3),
-      confounding_risk    = confounding_risk,
-      stringsAsFactors    = FALSE
-    )
-  })
-  
-  out <- dplyr::bind_rows(summary_list) |>
-    dplyr::group_by(site, response) |>
-    dplyr::mutate(p_lrt_holm = p.adjust(p_lrt_spatial, method = "holm")) |>
-    dplyr::ungroup()
-  
-  out
-}
-
-# ------------------------------------------------------------------------------
-# plot_slopes_by_species — visualisation of the beta_distance slopes by
-# species.
-# Note: this is a figure-producing function, kept here as it depends
-# directly on run_species_distance_disentangling / summary_species_distance;
-# it could move to spatial_figures.R if you prefer to centralise all
-# rendering there.
-# ------------------------------------------------------------------------------
-plot_slopes_by_species <- function(disentangling_results,
-                                   species_pal = NULL,
-                                   export_dir  = NULL,
-                                   alpha       = 0.05,
-                                   effect_col  = c("partial", "brut")) {
-  
-  effect_col    <- match.arg(effect_col)
-  use_ggpattern <- requireNamespace("ggpattern", quietly = TRUE)
-  
-  plots <- list()
-  
-  keys_df <- do.call(rbind, lapply(names(disentangling_results), function(k) {
-    r <- disentangling_results[[k]]
-    data.frame(key = k, site = r$site, species = r$species, response = r$response,
-               stringsAsFactors = FALSE)
-  }))
-  
-  group_keys <- unique(paste(keys_df$site, keys_df$response, sep = "__"))
-  
-  for (gk in group_keys) {
-    
-    parts <- strsplit(gk, "__")[[1]]
-    st <- parts[1]; resp <- parts[2]
-    
-    sub_keys <- keys_df$key[keys_df$site == st & keys_df$response == resp]
-    if (length(sub_keys) == 0) next
-    
-    rows <- lapply(sub_keys, function(k) {
-      
-      r   <- disentangling_results[[k]]
-      mod <- r$model_full
-      
-      beta <- if (effect_col == "partial") r$effect_distance_partial else r$effect_distance_brut
-      
-      ci <- tryCatch({
-        ci_mat <- confint(mod, parm = "distance_rd", level = 1 - alpha)
-        c(ci_mat[1], ci_mat[2])
-      }, error = function(e) c(NA_real_, NA_real_))
-      
-      pval  <- ifelse(!is.na(r$perm_p_value), r$perm_p_value, r$p_distance_parametric)
-      stars <- .pvalue_stars(pval)
-      
-      data.frame(
-        species = r$species, beta = beta, ci_lower = ci[1], ci_upper = ci[2],
-        p_perm = r$perm_p_value, p_param = r$p_distance_parametric, stars = stars,
-        r2_dist_unique = r$r2_dist_unique, r2_shared = r$r2_shared,
-        collinearity_flag = isTRUE(r$collinearity_flag), r_dist_ont = r$r_dist_ont,
-        n = r$n, stringsAsFactors = FALSE
-      )
-    })
-    
-    slopes_df <- do.call(rbind, rows)
-    if (nrow(slopes_df) == 0) next
-    
-    slopes_df$species <- factor(slopes_df$species, levels = slopes_df$species[order(slopes_df$beta)])
-    slopes_df$r2_label <- ifelse(!is.na(slopes_df$r2_dist_unique),
-                                 paste0("\u0394R\u00b2=", round(slopes_df$r2_dist_unique, 3)), "")
-    slopes_df$star_y <- ifelse(
-      slopes_df$beta >= 0,
-      pmax(slopes_df$ci_upper, slopes_df$beta, na.rm = TRUE) + 0.03,
-      pmin(slopes_df$ci_lower, slopes_df$beta, na.rm = TRUE) - 0.03
-    )
-    
-    beta_col <- if (effect_col == "partial") "\u03b2 distance (partial | ont)" else "\u03b2 distance (raw)"
-    n_total  <- sum(slopes_df$n)
-    any_coll <- any(slopes_df$collinearity_flag)
-    
-    subtitle_parts <- c(
-      paste0("total n = ", n_total),
-      paste0(round((1 - alpha) * 100), "% analytical CI"),
-      if (any_coll) "[!] distance x ontogeny collinearity (|r| \u2265 threshold)" else NULL
-    )
-    
-    if (use_ggpattern) {
-      p <- ggplot2::ggplot(
-        slopes_df,
-        ggplot2::aes(x = species, y = beta, fill = species, pattern = collinearity_flag)
-      ) +
-        ggpattern::geom_col_pattern(
-          width = 0.65, alpha = 0.85,
-          pattern_fill = "grey20", pattern_colour = "grey20",
-          pattern_density = 0.15, pattern_spacing = 0.05,
-          pattern_key_scale_factor = 0.5
-        ) +
-        ggpattern::scale_pattern_manual(
-          values = c("FALSE" = "none", "TRUE" = "stripe"),
-          guide  = ggplot2::guide_legend(title = "Collinearity")
-        )
-    } else {
-      slopes_df$ltype <- ifelse(slopes_df$collinearity_flag, "dashed", "solid")
-      p <- ggplot2::ggplot(slopes_df, ggplot2::aes(x = species, y = beta, fill = species)) +
-        ggplot2::geom_col(width = 0.65, alpha = 0.85, linetype = slopes_df$ltype,
-                          colour = "grey30", linewidth = 0.4)
-    }
-    
-    p <- p +
-      ggplot2::geom_hline(yintercept = 0, linetype = "dashed", colour = "grey30") +
-      ggplot2::geom_errorbar(ggplot2::aes(ymin = ci_lower, ymax = ci_upper),
-                             width = 0.22, colour = "grey20", linewidth = 0.55, na.rm = TRUE) +
-      ggplot2::geom_text(ggplot2::aes(y = star_y, label = stars),
-                         size = 4, colour = "grey15", na.rm = TRUE) +
-      ggplot2::geom_text(ggplot2::aes(y = 0, label = r2_label),
-                         hjust = -0.05, vjust = 0.5, size = 2.8, colour = "grey40",
-                         na.rm = TRUE, position = ggplot2::position_nudge(y = -0.005)) +
-      ggplot2::labs(title = paste(st, "\u2014", resp),
-                    subtitle = paste(subtitle_parts, collapse = "  |  "),
-                    x = NULL, y = beta_col) +
-      ggplot2::coord_flip() +
-      ggplot2::theme_minimal(base_size = 11) +
-      ggplot2::theme(
-        plot.title = ggplot2::element_text(face = "bold"),
-        plot.subtitle = ggplot2::element_text(size = 9, colour = "grey40"),
-        panel.grid.major.y = ggplot2::element_blank(),
-        legend.position = "none"
-      )
-    
-    if (!is.null(species_pal)) p <- p + ggplot2::scale_fill_manual(values = species_pal)
-    
-    plots[[gk]] <- p
-    
-    if (!is.null(export_dir)) {
-      fname <- paste0("slopes_", st, "_", resp, ".png")
-      ggplot2::ggsave(file.path(export_dir, fname), plot = p, width = 7,
-                      height = max(3, 0.65 * nrow(slopes_df) + 2), dpi = 300, bg = "white")
-      cat(sprintf("  \u2192 %s\n", fname))
-    }
-  }
-  
-  invisible(plots)
 }
 
 

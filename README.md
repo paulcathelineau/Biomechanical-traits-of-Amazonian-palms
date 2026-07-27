@@ -81,8 +81,7 @@ Analysis_main_QII/
     └── spatial_lmer/
         ├── getis_ord/ , getis_ord_gi_only/ , getis_ord_gistar_only/
         ├── moran_tables_png/ , mem_selection/ , swm_connectivity/
-        ├── residual_maps/ , slopes_by_species/ , gls_spatial/
-        ├── bubble_maps/ , r2_decomposition/ , supplement_figures/
+        ├── gls_spatial/ , bubble_maps/ , r2_decomposition/ , supplement_figures/
 ```
 
 > Note: candidate intraspecific models are **null / site / ontogeny / full**,
@@ -103,6 +102,7 @@ install.packages(c(
   "MASS", "ggeffects",
   # spatial
   "sf", "terra", "elevatr", "spdep", "gstat", "sp", "automap", "igraph",
+  "adespatial", "ade4",   # SWM/MEM selection (Bauman) + MEM spectral analysis
   # figures & tables
   "ggplot2", "cowplot", "patchwork", "scales", "ggrepel", "ggridges",
   "ggbeeswarm", "ggpattern", "ggnewscale", "sjPlot", "gt", "flextable",

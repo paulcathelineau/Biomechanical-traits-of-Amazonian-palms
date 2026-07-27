@@ -43,8 +43,8 @@
 #   PART 2  Valid combinations + SWM construction (dispatcher)
 #   PART 3  Moran's I (global) + SWM/MEM selection
 #   PART 4  Getis-Ord (Gi + Gi*)
-#   PART 5  LMM + Moran on residuals + residual maps + species-vs-distance
-#   PART 6  Spatial GLS by species x site
+#   PART 5  LMM + Moran on residuals
+#   PART 6  Spatial GLS by species x site + R² decomposition figure
 # ============================================================================
 
 # ============================================================================
@@ -76,6 +76,14 @@ source(here("R", "spatial", "spatial_model.R"))
 source(here("R", "spatial", "spatial_figures.R"))
 
 # ----------------------------------------------------------------------------
+# Reproducibility — the spatial pipeline relies on random permutations
+# (Moran Monte-Carlo, Bauman SWM/MEM selection via forward.sel, Getis-Ord and
+# GLS permutation tests). A fixed seed makes the SWM selection and every
+# permutation p-value reproducible across runs.
+# ----------------------------------------------------------------------------
+set.seed(123)
+
+# ----------------------------------------------------------------------------
 # Paths and output folders — declared and created in a single block
 # ----------------------------------------------------------------------------
 
@@ -91,8 +99,6 @@ paths <- list(
   moran_png            = here("Out", "spatial_lmer", "moran_tables_png"),
   mem_selection        = here("Out", "spatial_lmer", "mem_selection"),
   swm_connectivity     = here("Out", "spatial_lmer", "swm_connectivity"),
-  residual_maps        = here("Out", "spatial_lmer", "residual_maps"),
-  slopes_by_species    = here("Out", "spatial_lmer", "slopes_by_species"),
   gls_spatial          = here("Out", "spatial_lmer", "gls_spatial"),
   bubble_maps          = here("Out", "spatial_lmer", "bubble_maps"),
   r2_decomposition     = here("Out", "spatial_lmer", "r2_decomposition")
@@ -187,16 +193,10 @@ df$ring_ditch_enclosure <- ifelse(
   is.na(df$ring_ditch_enclosure), "within enclosure", df$ring_ditch_enclosure
 )
 
-rayon_mc_by_site <- build_thresholds_by_site(
-  df,
-  enclosure_col = "ring_ditch_enclosure",
-  within_value  = "within enclosure",
-  dist_col      = "distance_rd",
-  site_col      = "site"
-)
-print(rayon_mc_by_site)
-
-biological_thresholds <- rayon_mc_by_site
+# Spatial threshold for the `topo` matrix (Getis-Ord): equivalent-area radius
+# of the ring-ditch enclosure polygon, r = sqrt(area / pi), band d = r.
+topo_thresholds <- compute_enclosure_radius(xls_rd)
+print(topo_thresholds)
 
 # ----------------------------------------------------------------------------
 # Species pal
@@ -311,10 +311,10 @@ print(valid_keys)
 # Single dispatcher for the 7 candidate matrices
 #
 # NB: dist_by_species_site is indexed by "species_site" (e.g. "bataua_MC87"),
-# not by site alone. The "bio" and "expdecay_bio" types need the biological
+# not by site alone. The "topo" and "expdecay_topo" types need the enclosure
 # threshold specific to the SITE (not to the species_site key): the real
 # site name is therefore resolved via .parse_key() before filtering
-# biological_thresholds.
+# topo_thresholds.
 # ----------------------------------------------------------------------------
 
 build_swm <- function(type, dist_by_site, coords_by_site,
@@ -330,19 +330,19 @@ build_swm <- function(type, dist_by_site, coords_by_site,
                   expdecay_auto = build_weights_exp_decay(dist_by_site)
     ))
   }
-  
-  # bio / expdecay_bio: resolving the actual site key by key
+
+  # topo / expdecay_topo: resolving the actual site key by key
   out <- lapply(names(dist_by_site), function(key) {
     D         <- dist_by_site[[key]]
     site_name <- .parse_key(key)$site
     thr       <- thresholds_by_site$spatial_threshold_m[thresholds_by_site$site == site_name]
-    
+
     if (length(thr) != 1 || is.na(thr)) {
-      warning("Biological threshold not found for site: ", site_name, " (key: ", key, ")")
+      warning("Enclosure threshold not found for site: ", site_name, " (key: ", key, ")")
       return(NULL)
     }
-    
-    if (type == "bio") {
+
+    if (type == "topo") {
       build_weights_inverse_distance(
         dist_by_site       = setNames(list(D), site_name),
         thresholds_by_site = data.frame(site = site_name, spatial_threshold_m = thr),
@@ -350,7 +350,7 @@ build_swm <- function(type, dist_by_site, coords_by_site,
         power              = 1,
         use_threshold      = TRUE
       )[[1]]
-    } else {  # expdecay_bio
+    } else {  # expdecay_topo
       build_weights_exp_decay(
         dist_by_site = setNames(list(D), site_name),
         tau_by_site  = data.frame(site = site_name, tau_m = thr),
@@ -363,13 +363,13 @@ build_swm <- function(type, dist_by_site, coords_by_site,
 }
 
 swm_types <- c("inv_dist1", "inv_dist2", "min_conn1", "min_conn2",
-               "bio", "expdecay_bio", "expdecay_auto")
+               "topo", "expdecay_topo", "expdecay_auto")
 
 swm_candidates <- setNames(
   lapply(swm_types, build_swm,
          dist_by_site        = dist_by_species_site,
          coords_by_site      = coords_by_species_site,
-         thresholds_by_site  = biological_thresholds),
+         thresholds_by_site  = topo_thresholds),
   swm_types
 )
 
@@ -378,19 +378,23 @@ swm_candidates_valid <- lapply(swm_candidates, `[`, valid_keys)
 
 # ============================================================================
 # ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  GLOBAL MATRIX CONFIGURATION — EDIT HERE ONLY                            ║
+# ║  MATRIX CONFIGURATION — EDIT HERE ONLY                                   ║
 # ╠══════════════════════════════════════════════════════════════════════════╣
-# ║  MATRIX_NAME: name of the active matrix, used for Moran/Getis           ║
-# ║               and in exported file names.                                ║
+# ║  MATRIX_NAME : GLOBAL reference matrix — Moran significant table +        ║
+# ║               Bauman SWM/MEM comparison, and global file names.          ║
+# ║  GETIS_MATRIX: LOCAL matrix — used ONLY by Getis-Ord (gi_only +           ║
+# ║               gistar_only). Independent of MATRIX_NAME.                   ║
 # ║  Possible values: "inv_dist1", "inv_dist2", "min_conn1", "min_conn2",    ║
-# ║                    "bio", "expdecay_bio", "expdecay_auto"                ║
+# ║                    "topo", "expdecay_topo", "expdecay_auto"              ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
-MATRIX_NAME <- "min_conn1"
-SWM         <- swm_candidates[[MATRIX_NAME]]   # main matrix (Moran, Gi)
-SWM_STAR    <- swm_candidates[[MATRIX_NAME]]   # base for Gi★ (include.self applied internally)
+MATRIX_NAME  <- "min_conn1"   # global reference (Moran / Bauman)
+GETIS_MATRIX <- "min_conn1"   # local Getis-Ord only (inverse-distance, min. connected graph)
 
-cat("\n[i]  Active matrix:", MATRIX_NAME, "\n\n")
+SWM         <- swm_candidates[[GETIS_MATRIX]]   # Gi  base (Getis-Ord only)
+SWM_STAR    <- swm_candidates[[GETIS_MATRIX]]   # Gi★ base (include.self applied internally)
+
+cat("\n[i]  Global matrix:", MATRIX_NAME, "| Getis-Ord matrix:", GETIS_MATRIX, "\n\n")
 
 results_moran_species_site <- list(
   coords = coords_by_species_site[valid_keys],
@@ -557,25 +561,33 @@ r2_by_swm <- swm_mem_summary |>
 cat("\n=== Mean adjusted R² by matrix ===\n")
 print(r2_by_swm)
 
-best_overall <- if (nrow(vote_global) > 0) vote_global$best_swm[1] else NA_character_
-cat("\n→ Matrix recommended by vote:", best_overall, "\n")
+# Recommendation by ADJUSTED R² (spatial structure captured), NOT by count-vote.
+# The count-vote rewards a matrix that is marginally best in many weakly-
+# structured combinations over one that is strongly best in a few; ranking by
+# adjusted R² surfaces the SWM that actually captures the most structure.
+# r2_by_swm is already sorted by descending mean adjusted R².
+best_overall <- if (nrow(r2_by_swm) > 0) r2_by_swm$best_swm[1] else NA_character_
+cat("\n→ Matrix recommended by highest adjusted R²:", best_overall,
+    sprintf("(R2adj = %.3f)\n", if (nrow(r2_by_swm) > 0) r2_by_swm$r2_mean[1] else NA_real_))
+cat("  (count-vote winner shown above is a separate, less robust summary.)\n")
 cat("  To use it: MATRIX_NAME <-", shQuote(best_overall),
-    "then rerun from the GLOBAL MATRIX CONFIGURATION.\n")
+    "then rerun from the MATRIX CONFIGURATION.\n")
 
 # ----------------------------------------------------------------------------
 # Comparative visualization of connectivity (all matrices)
 # ----------------------------------------------------------------------------
 
 connectivity_results <- plot_all_swm_connectivity(
-  df             = df,
-  valid_keys     = valid_keys,
-  swm_candidates = swm_candidates,
-  species_pal    = species_pal,
-  mc_centers     = mc,
-  topo_by_site   = topo_by_site,
-  wetland_zones  = wetland_zones,
-  export_dir     = paths$swm_connectivity,
-  dpi            = 600
+  df                 = df,
+  valid_keys         = valid_keys,
+  swm_candidates     = swm_candidates,
+  species_pal        = species_pal,
+  mc_centers         = mc,
+  topo_by_site       = topo_by_site,
+  wetland_zones      = wetland_zones,
+  thresholds_by_site = topo_thresholds,   # for topo / expdecay_topo raw weight
+  export_dir         = paths$swm_connectivity,
+  dpi                = 600
 )
 print(connectivity_results$summary)
 
@@ -595,7 +607,7 @@ getis_df <- run_getis_ord(
 
 cat("[OK] Getis-Ord computed:", nrow(getis_df), "rows\n")
 write.csv(getis_df,
-          here(paths$getis, paste0("getis_ord_local_", MATRIX_NAME, ".csv")),
+          here(paths$getis, paste0("getis_ord_local_", GETIS_MATRIX, ".csv")),
           row.names = FALSE)
 
 plot_all_getis_maps_gi_only(
@@ -630,7 +642,7 @@ cat("[OK] Z(Gi\u2605) maps exported to", paths$gistar_only, "\n")
 getis_export <- getis_df %>%
   dplyr::filter(response %in% responses) %>%
   dplyr::mutate(
-    matrix_used  = MATRIX_NAME,
+    matrix_used  = GETIS_MATRIX,
     resp_label   = dplyr::recode(response, !!!RESPONSE_LABELS_ASCII),
     Gistar_signif = dplyr::case_when(
       Gistar_P < 0.001 ~ "***",
@@ -650,7 +662,7 @@ getis_export <- getis_df %>%
 
 write.csv(
   getis_export,
-  here(paths$getis, paste0("getis_ord_GISTAR_", MATRIX_NAME, "_clean.csv")),
+  here(paths$getis, paste0("getis_ord_GISTAR_", GETIS_MATRIX, "_clean.csv")),
   row.names = FALSE
 )
 
@@ -672,7 +684,7 @@ getis_summary_tab <- getis_export %>%
 
 write.csv(
   getis_summary_tab,
-  here(paths$getis, paste0("getis_ord_GISTAR_", MATRIX_NAME, "_summary.csv")),
+  here(paths$getis, paste0("getis_ord_GISTAR_", GETIS_MATRIX, "_summary.csv")),
   row.names = FALSE
 )
 
@@ -697,7 +709,7 @@ lmm_results <- run_lmm_by_site(
 )
 
 # ----------------------------------------------------------------------------
-# PART 5B — MORAN ON LMM RESIDUALS
+# Moran test on LMM residuals
 # ----------------------------------------------------------------------------
 
 cat("\n--- Moran test on LMM residuals ---\n")
@@ -770,55 +782,6 @@ if (length(residual_moran) > 0) {
 } else {
   cat("[!] No Moran test on residuals performed\n")
 }
-
-# ----------------------------------------------------------------------------
-# PART 5C — RESIDUAL MAPS (anisotropy detection)
-# ----------------------------------------------------------------------------
-
-cat("\n--- LMM residual maps ---\n")
-
-plot_residual_maps(
-  df                 = df,
-  lmm_results        = lmm_results,
-  responses          = responses,
-  sites              = site_list,
-  species_pal        = species_pal,
-  mc_centers         = mc,
-  topo_by_site       = topo_by_site,
-  wetland_zones      = wetland_zones,
-  residual_moran_df  = if (exists("residual_moran_df")) residual_moran_df else NULL,
-  export_dir         = paths$residual_maps,
-  dpi                = 600
-)
-cat("[OK] Residual maps exported to", paths$residual_maps, "\n")
-
-# ----------------------------------------------------------------------------
-# PART 5D — SPECIES vs DISTANCE DISENTANGLING
-# ----------------------------------------------------------------------------
-
-cat("\n", paste(rep("=", 80), collapse = ""), "\n")
-cat("ANALYSIS: DISENTANGLING SPECIES EFFECT vs DISTANCE EFFECT\n")
-cat(paste(rep("=", 80), collapse = ""), "\n")
-
-disentangling_results <- run_species_distance_disentangling(
-  df        = df,
-  responses = responses,
-  sites     = site_list,
-  ont_col   = "ont"
-)
-
-disentangling_summary <- summary_species_distance(disentangling_results)
-
-write.csv(disentangling_summary,
-          here(paths$export, "species_distance_disentangling_summary.csv"),
-          row.names = FALSE)
-
-cat("\n[OK] Species vs distance disentangling summary:\n")
-print(disentangling_summary)
-
-plot_slopes_by_species(disentangling_results, export_dir = paths$slopes_by_species)
-
-cat("\n[OK] Slope plots by species exported to", paths$slopes_by_species, "\n")
 
 # ============================================================================
 # PART 6 — SPATIAL GLS BY SPECIES × SITE
@@ -896,14 +859,24 @@ for (sp in unique(df$species)) {
 }
 
 # ----------------------------------------------------------------------------
-# R² decomposition (distance vs ontogeny)
+# R² decomposition (distance vs ontogeny) — descriptive complement to the GLS.
+# run_species_distance_disentangling is used ONLY to feed plot_r2_decomposition
+# (the per-species distance/ontogeny/shared variance shares); the slope plot and
+# summary table were removed as redundant with the GLS.
 # ----------------------------------------------------------------------------
+
+disentangling_results <- run_species_distance_disentangling(
+  df        = df,
+  responses = responses,
+  sites     = site_list,
+  ont_col   = "ont"
+)
 
 plot_r2_decomposition(
   disentangling_results = disentangling_results,
-  species_pal            = species_pal,
-  export_dir             = paths$r2_decomposition,
-  dpi                    = 300
+  species_pal           = species_pal,
+  export_dir            = paths$r2_decomposition,
+  dpi                   = 300
 )
 
 cat("\n[OK] Full pipeline complete.\n")

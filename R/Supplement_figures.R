@@ -31,7 +31,7 @@ df_raw <- read.csv(here("Out", "spatial_lmer", "table_moran_significatif.csv"))
 
 # Renaming dictionary
 matrix_rename <- c(
-  "bio"       = "Thresholded IDW",
+  "topo"      = "Thresholded IDW",
   "inv_dist1" = "IDW",
   "inv_dist2" = "IDW²",
   "min_conn1" = "Min-conn IDW",
@@ -51,13 +51,13 @@ swm_family <- c(
   "IDW²"            = "Global distance",
   "Min-conn IDW"    = "Min. connected",
   "Min-conn IDW²"   = "Min. connected",
-  "Thresholded IDW" = "Biological threshold"
+  "Thresholded IDW" = "Topographic threshold"
 )
 
 family_pal <- c(
-  "Global distance"      = "#D1495B",  # soft modern red
-  "Min. connected"       = "#F4A261",  # warm desaturated orange
-  "Biological threshold" = "#2A9D8F"   # modern scientific teal
+  "Global distance"       = "#D1495B",  # soft modern red
+  "Min. connected"        = "#F4A261",  # warm desaturated orange
+  "Topographic threshold" = "#2A9D8F"   # modern scientific teal
 )
 
 df <- df_raw |>
