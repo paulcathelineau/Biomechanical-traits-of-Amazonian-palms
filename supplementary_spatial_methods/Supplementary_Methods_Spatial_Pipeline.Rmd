@@ -1,0 +1,184 @@
+---
+title: "Supplementary Methods — Spatial analysis pipeline"
+output:
+  bookdown::word_document2:
+    number_sections: false
+    fig_caption: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, dpi = 600)
+suppressPackageStartupMessages({ library(ggplot2); library(flextable); library(officer) })
+FIG <- "Figure_S1_spatial_pipeline.png"
+```
+
+```{r pipeline-build, include=FALSE}
+bx <- function(id, cx, cy, w, h, lab, txt)
+  data.frame(xmin=cx-w/2, xmax=cx+w/2, ymin=cy-h/2, ymax=cy+h/2, cx=cx, cy=cy,
+             lab=lab, txt=txt, lx=cx-w/2+1.2, ly=cy+h/2-1.7, stringsAsFactors=FALSE)
+B <- rbind(
+  bx("coords",50,94,46,6,"","Projected palm coordinates  (X, Y; metres)"),
+  bx("s1",50,82,58,9,"S1","Euclidean distance matrix D\ndᵢⱼ = √[(xᵢ − xⱼ)² + (yᵢ − yⱼ)²]"),
+  bx("s2",18,57,34,24,"S2","Seven candidate SWMs\n\n•  Inverse-distance (1/d)\n•  Minimum-connected threshold\n•  Enclosure-radius band\n•  Delaunay / Gabriel /\n     relative-neighbour graphs\n•  Negative-exponential decay"),
+  bx("s3",18,30,34,16,"S3","MEM-based SWM selection\n(per species × site × trait)\n\nglobal test (999) → Šidák →\nforward selection → adj. R²\n→  spatial structure"),
+  bx("s4",48,55,27,20,"S4","Getis–Ord  Gᵢ / Gᵢ*\n\nA priori binary band\nat r = √(A/π)\n\nHot- & cold-spots\n(|Z|; 999 perm.)"),
+  bx("s5",84,55,28,20,"S5","Spatial GLS\n\nTrait ~ distance-to-\nring-ditch + ontogeny\n\nResidual covariance\n(exp / Gaus / spher)"))
+LINES  <- data.frame(x=c(50,18), xend=c(50,84), y=c(77.5,74), yend=c(74,74))
+ARROWS <- data.frame(x=c(50,18,48,84,18), xend=c(50,18,48,84,18),
+                     y=c(91,74,74,74,45), yend=c(86.6,69.2,65.2,65.2,38.2))
+SUP <- data.frame(x=70, xend=61.7, y=52, yend=52)   # S5 -> S4 support link
+p <- ggplot() +
+  geom_rect(data=B, aes(xmin=xmin,xmax=xmax,ymin=ymin,ymax=ymax), fill="white", colour="black", linewidth=0.6) +
+  geom_segment(data=LINES,  aes(x=x,y=y,xend=xend,yend=yend), linewidth=0.6) +
+  geom_segment(data=ARROWS, aes(x=x,y=y,xend=xend,yend=yend), linewidth=0.6,
+               arrow=arrow(length=unit(0.16,"cm"), type="closed")) +
+  geom_segment(data=SUP, aes(x=x,y=y,xend=xend,yend=yend), linewidth=0.5, linetype="dashed",
+               arrow=arrow(length=unit(0.14,"cm"), type="closed")) +
+  annotate("text", x=65.85, y=54.4, label="supports", size=2.7, fontface="italic") +
+  geom_text(data=B, aes(x=lx,y=ly,label=lab), fontface="bold", hjust=0, vjust=1, size=5) +
+  geom_text(data=B, aes(x=cx,y=cy,label=txt), hjust=0.5, vjust=0.5, size=3.1, lineheight=0.98) +
+  scale_x_continuous(limits=c(0,100), expand=c(0,0)) +
+  scale_y_continuous(limits=c(20,99), expand=c(0,0)) + theme_void()
+if (requireNamespace("ragg", quietly=TRUE)) {
+  ggsave(FIG, p, width=190, height=170, units="mm", dpi=600, device=ragg::agg_png)
+} else ggsave(FIG, p, width=190, height=170, units="mm", dpi=600, type="cairo")
+```
+
+This supplement details the spatial-analysis pipeline (Fig. S1), from projected palm coordinates to the selection of a spatial weighting matrix (SWM) and the local (Getis–Ord) and distance-gradient (spatial GLS) analyses. All steps were run independently for each species × site × mechanical-trait combination.
+
+**Overview**
+
+```{r pipeline, out.width="100%"}
+knitr::include_graphics(FIG)
+```
+
+*Fig. S1. Spatial-analysis pipeline. From the pairwise-distance matrix (S1), seven candidate SWMs (S2) enter a per-combination MEM selection (S3) that characterises spatial structure. The Getis–Ord (S4) and spatial GLS (S5) analyses use their own, a-priori neighbourhood definitions; the GLS provides the focused, confirmatory test supporting the exploratory Getis–Ord mapping.*
+
+**S1. Spatial coordinates and pairwise distances**
+
+Palm coordinates were projected to a two-dimensional metric system. The pairwise Euclidean distance matrix **D** is the common basis of all candidate SWMs,
+
+\begin{equation}
+d_{ij} = \sqrt{(x_i - x_j)^2 + (y_i - y_j)^2}. (\#eq:dist)
+\end{equation}
+
+> **Key concept — Euclidean distance.** The straight-line distance between two palms in the projected plane; it sets proximity but not which palms are neighbours.
+
+**S2. Candidate spatial weighting matrices**
+
+Seven candidate SWMs (Table S1) represent alternative hypotheses on the range, decay and connectivity of spatial dependence. Inverse-distance weighting gives every palm a weight decaying with distance,
+
+\begin{equation}
+w_{ij} = \frac{1}{d_{ij}}. (\#eq:idw)
+\end{equation}
+
+The same weight was restricted to a bounded neighbourhood, either by a data-driven threshold $d_{\max}$ (the largest first-nearest-neighbour distance, ensuring full connectivity),
+
+\begin{equation}
+w_{ij} = \begin{cases} 1/d_{ij} & d_{ij} \le d_{\max}\\ 0 & d_{ij} > d_{\max}\end{cases} (\#eq:thr)
+\end{equation}
+
+or by the ring-ditch equivalent-area radius $r = \sqrt{A/\pi}$ ($A$ = enclosure area),
+
+\begin{equation}
+w_{ij} = \begin{cases} 1/d_{ij} & d_{ij} \le r\\ 0 & d_{ij} > r\end{cases}. (\#eq:topo)
+\end{equation}
+
+Three parameter-free planar graphs defined neighbours from the point configuration alone, with $E(G)$ the edge set of the Delaunay triangulation and its Gabriel and relative-neighbour subgraphs,
+
+\begin{equation}
+w_{ij} = \begin{cases} 1/d_{ij} & \{i,j\} \in E(G)\\ 0 & \text{otherwise}\end{cases}, \qquad G \in \{\text{Delaunay, Gabriel, RNG}\}. (\#eq:graph)
+\end{equation}
+
+Finally, a complete-graph negative-exponential decay with range $\tau$ (the mean first-nearest-neighbour distance),
+
+\begin{equation}
+w_{ij} = \exp\!\left(-\frac{d_{ij}}{\tau}\right). (\#eq:exp)
+\end{equation}
+
+All matrices were row-standardised so that the weights of each focal palm summed to one,
+
+\begin{equation}
+w_{ij}^{*} = \frac{w_{ij}}{\sum_{k} w_{ik}}. (\#eq:rowstd)
+\end{equation}
+
+*Table S1. Candidate spatial weighting matrices (weights defined by the equations above).*
+
+```{r tabS1}
+tab <- data.frame(
+  `Candidate matrix` = c("Inverse-distance","Minimum-connected distance-threshold",
+    "Enclosure-radius topographic band","Delaunay graph","Gabriel graph",
+    "Relative-neighbour graph","Negative-exponential (auto) decay"),
+  `Weight` = c("Eq. (2)","Eq. (3)","Eq. (4)","Eq. (5)","Eq. (5)","Eq. (5)","Eq. (6)"),
+  Neighbourhood = c("Complete graph (all palms)","Bounded: within d_max (largest 1st-NN)",
+    "Bounded: within r = sqrt(A/pi)","Delaunay triangulation adjacency",
+    "Gabriel subgraph of Delaunay","Relative-neighbour subgraph","Complete graph, distance-decay"),
+  check.names = FALSE)
+ft <- flextable(tab)
+ft <- font(ft, fontname="Calibri", part="all"); ft <- fontsize(ft, size=9, part="all")
+ft <- bold(ft, part="header"); ft <- bold(ft, j=1, part="body")
+ft <- border_remove(ft)
+ft <- hline_top(ft, part="header", border=fp_border(width=1.2))
+ft <- hline_bottom(ft, part="header", border=fp_border(width=1.2))
+ft <- hline_bottom(ft, part="body", border=fp_border(width=1.2))
+ft <- autofit(ft)
+ft
+```
+
+> **Key concept — Spatial weighting matrix.** Turns pairwise distances into a neighbourhood structure; the weight $w_{ij}$ sets how much palm $j$ counts when palm $i$ is the focal observation.
+
+**S3. MEM-based selection of the SWM**
+
+For each combination, positive Moran eigenvector maps (MEMs) were generated per candidate SWM. A global permutation test compared the observed $R^2$ with $N = 999$ permutations of the response,
+
+\begin{equation}
+p_{\text{global}} = \frac{1 + \#\{\, R^2_{\text{perm}} \ge R^2_{\text{obs}} \,\}}{1 + N}. (\#eq:pglobal)
+\end{equation}
+
+Family-wise error across the $k = 7$ candidates was controlled by a Šidák correction,
+
+\begin{equation}
+\alpha_{\text{Šidák}} = 1 - (1 - \alpha)^{1/k}. (\#eq:sidak)
+\end{equation}
+
+Significant matrices were refined by forward selection of MEMs; the SWM with the highest adjusted $R^2$ described the spatial structure of that combination. Because MEM eigenvalues equal Moran's $I$ coefficients, this per-combination characterisation replaces a separate global Moran's $I$ test.
+
+> **Key concept — Moran eigenvector maps.** Orthogonal spatial predictors derived from the SWM that represent spatial structure as regression variables; their eigenvalues equal Moran's $I$ coefficients.
+
+**S4. Getis–Ord hotspot and coldspot analysis**
+
+Local hot- and cold-spots were mapped with the Getis–Ord $G_i$ / $G_i^{*}$ statistics. The weighting matrix was fixed *a priori* — independently of the MEM selection — as the original Getis and Ord binary band connecting palms within the enclosure radius $r = \sqrt{A/\pi}$, keeping the statistic local ($n \gg m$). The standardised $G_i^{*}$ is
+
+\begin{equation}
+G_i^{*} = \frac{\sum_{j} w_{ij}\,x_j - \bar{x}\sum_{j} w_{ij}}{s\,\sqrt{\dfrac{n\sum_{j} w_{ij}^2 - \left(\sum_{j} w_{ij}\right)^2}{n-1}}}. (\#eq:gistar)
+\end{equation}
+
+$G_i$ excludes the focal palm, $G_i^{*}$ includes it. Individuals were classified by two-sided $|Z|$ thresholds (1.96, 2.58, 3.29) and validated with 999 conditional permutations.
+
+> **Key concept — Getis–Ord statistics.** Local statistics that detect concentrations of high or low values (hot- and cold-spots), rather than similarity relative to the global mean.
+
+**S5. Spatial generalized least-squares models**
+
+A spatial GLS tested the distance-to-ring-ditch effect while controlling for ontogeny, with spatially correlated residuals,
+
+\begin{equation}
+y_i = \beta_0 + \beta_D D_i + \beta_O O_i + \varepsilon_i, \qquad \boldsymbol{\varepsilon} \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma}), (\#eq:gls)
+\end{equation}
+
+where $D_i$ is the standardised distance to the ring-ditch centre and $O_i$ the standardised ontogenetic proxy. The residual covariance was parameterised from the pairwise distances,
+
+\begin{equation}
+\Sigma_{ij} = \sigma^2\,\rho(d_{ij}), (\#eq:cov)
+\end{equation}
+
+with $\rho$ an exponential, Gaussian or spherical correlation function (plus an independence model) compared by AIC. The distance effect was assessed from the GLS $t$-test (Wald $p$-value), with a permutation test as robustness, and a Moran's $I$ test on the residuals validated each model.
+
+> **Key concept — Spatial GLS.** A regression that models residual covariance as a function of geographic distance, estimating fixed effects under spatial dependence.
+
+**S6. Software and reproducibility**
+
+Analyses used R with **spdep** (spatial weights, Getis–Ord and graph-based neighbourhoods), **adespatial** (MEM generation and forward selection) and **nlme** (spatial GLS). Unless stated otherwise, permutation procedures used 999 permutations; for the Getis–Ord calculations, missing values were replaced by the within-combination mean.
+
+**References**
+
+References 66–71 (main text): methodological sources for spatial weighting matrices, Moran eigenvector maps, forward selection, graph-based connectivity schemes, Getis–Ord statistics and spatial generalized least-squares models.
