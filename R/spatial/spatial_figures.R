@@ -6,7 +6,6 @@
 # PROVIDES (main entry points)
 #   build_topo_layers() / build_all_topo_layers()   DEM contours + RD lines
 #   build_wetland_zones()                            E. oleracea wetland polygons
-#   table_moran_by_category() / export_moran_tables_png()   Moran tables
 #   plot_getis_map_gi_only() / plot_getis_map_gistar_only() + *_all_* wrappers
 #   plot_gls_spatial()                               GLS scatter + coefficient maps
 #   plot_swm_connectivity() / plot_all_swm_connectivity()   SWM graphs
@@ -339,60 +338,6 @@ RESPONSE_LABELS_ASCII <- c(
   )
   
   list(bar_line, tick_lines, tick_labels)
-}
-# ----------------------------------------------------------------------------
-# 1. Moran's I table by matrix category
-# ----------------------------------------------------------------------------
-table_moran_by_category <- function(moran_df,
-                                    p_col        = "P_mc",
-                                    alpha        = 0.05,
-                                    digits       = 3,
-                                    signif_only  = FALSE,
-                                    filter_matrix = NULL) {
-  
-  stopifnot(is.data.frame(moran_df))
-  stopifnot(all(c("Matrix", "Moran_I", "site", "response", "species", p_col) %in% names(moran_df)))
-  
-  response_labels <- c(
-    "ultimate_tensile_strength" = "UTS",
-    "maximum_strain"       = "εmax ",
-    "young_modulus"             = "Ey",
-    "density"                   = "ρ",
-    "specific_modulus"          = "E'"
-  )
-  
-  df_tab <- moran_df |>
-    dplyr::mutate(
-      Category = .matrix_category(Matrix),
-      response = dplyr::recode(response, !!!response_labels),
-      Signif   = ifelse(.data[[p_col]] < alpha, "✓", "")
-    ) |>
-    dplyr::select(species, site, response, Category, Matrix,
-                  Moran_I, P_norm, P_rand, P_mc, Signif) |>
-    dplyr::arrange(species, Category, response, site, Matrix)
-  
-  if (!is.null(filter_matrix)) {
-    df_tab <- df_tab |> dplyr::filter(Matrix %in% filter_matrix)
-  }
-  
-  if (signif_only) {
-    df_tab <- df_tab |> dplyr::filter(Signif == "✓")
-  }
-  
-  sj_table <- sjPlot::tab_df(
-    df_tab,
-    title = paste0(
-      "Spatial autocorrelation (Moran's I)",
-      if (!is.null(filter_matrix)) paste0(" — matrix ", paste(filter_matrix, collapse = ", ")) else " — by category",
-      if (signif_only) " — significant results only" else ""
-    ),
-    digits         = digits,
-    show.rownames  = FALSE,
-    alternate.rows = TRUE,
-    collapse.cells = TRUE
-  )
-  
-  return(list(data = df_tab, table = sj_table))
 }
 
 
@@ -1138,84 +1083,6 @@ plot_all_getis_maps_gistar_only <- function(getis_df,
 }
 
 
-
-
-export_moran_tables_png <- function(moran_df, export_dir, p_col = "P_mc",
-                                    alpha = 0.05, dpi = 600, digits = 3) {
-  
-  if (!requireNamespace("sjPlot",    quietly = TRUE)) stop("sjPlot required")
-  if (!requireNamespace("webshot2",  quietly = TRUE)) stop("webshot2 required")
-  if (!requireNamespace("htmltools", quietly = TRUE)) stop("htmltools required")
-  
-  if (!dir.exists(export_dir)) dir.create(export_dir, recursive = TRUE, showWarnings = FALSE)
-  
-  response_labels <- c(
-    "ultimate_tensile_strength" = "UTS", "maximum_strain" = "εmax",
-    "young_modulus" = "Ey",     "density"                   = "ρ",
-    "specific_modulus"          = "E'" 
-  )
-  
-  df_tab <- moran_df |>
-    dplyr::mutate(
-      Variable = dplyr::recode(response, !!!response_labels),
-      Species  = species, Site = site, Matrix = Matrix,
-      I_Moran  = round(Moran_I, digits),
-      P_norm   = round(P_norm,  digits),
-      P_rand   = round(P_rand,  digits),
-      P_MC     = round(.data[[p_col]], digits),
-      Signif   = ifelse(.data[[p_col]] < alpha, "✓", "")
-    ) |>
-    dplyr::select(Species, Site, Variable, Matrix,
-                  I_Moran, P_norm, P_rand, P_MC, Signif) |>
-    dplyr::arrange(Species, Site, Variable, Matrix)
-  
-  df_signif <- df_tab |> dplyr::filter(Signif == "✓")
-  
-  .save_table_png <- function(df, title_str, filename, dpi) {
-    if (nrow(df) == 0) {
-      warning("Empty table — nothing exported for: ", filename)
-      return(invisible(NULL))
-    }
-
-    html_obj  <- sjPlot::tab_df(df, title = title_str, digits = digits,
-                                show.rownames = FALSE, alternate.rows = TRUE,
-                                col.header = c("Species", "Site", "Variable", "Matrix",
-                                               "Moran's I", "p (normal.)", "p (rand.)",
-                                               "p (MC)", "Sig."))
-    html_path <- tempfile(fileext = ".html")
-    writeLines(html_obj$page.content, html_path)
-    png_path  <- file.path(export_dir, filename)
-    
-    old_timeout <- getOption("chromote.timeout", default = 10)
-    options(chromote.timeout = 60)
-    on.exit(options(chromote.timeout = old_timeout), add = TRUE)
-    
-    tryCatch(
-      webshot2::webshot(
-        url     = html_path,
-        file    = png_path,
-        zoom    = dpi / 96,
-        vwidth  = 1400,
-        vheight = 900,
-        delay   = 2
-      ),
-      error = function(e) {
-        warning("webshot2 failed for ", filename, ": ", conditionMessage(e),
-                "\n  -> check that Chrome/Chromium is installed and reachable.")
-      }
-    )
-    
-    unlink(html_path)
-    if (file.exists(png_path))
-      cat("[OK] PNG table exported:", filename, "(", nrow(df), "rows,", dpi, "dpi)\n")
-    
-    invisible(png_path)
-  }
-  
-  .save_table_png(df_tab,    "Moran's I — full table",          "moran_table_complet.png",    dpi)
-  .save_table_png(df_signif, "Moran's I — significant results", "moran_table_significatif.png", dpi)
-}
-
 # =============================================================================
 # plot_gls_spatial: scatter plots with correct data
 #
@@ -1664,8 +1531,9 @@ plot_gls_spatial <- function(gls_results,
 # exactly as the builder does; expdecay_topo uses the enclosure threshold `thr`.
 # ----------------------------------------------------------------------------
 .raw_edge_weight <- function(d, swm_name, coords, thr = NA_real_) {
-  if (swm_name %in% c("inv_dist1", "min_conn1", "topo")) return(1 / d)
-  if (swm_name %in% c("inv_dist2", "min_conn2"))         return(1 / d^2)
+  if (swm_name %in% c("inv_dist1", "min_conn1", "topo",
+                      "delaunay", "gabriel", "relative")) return(1 / d)
+  if (swm_name %in% c("inv_dist2", "min_conn2"))          return(1 / d^2)
   if (grepl("^expdecay", swm_name)) {
     knn1 <- spdep::knn2nb(spdep::knearneigh(coords, k = 1))
     nnd  <- unlist(spdep::nbdists(knn1, coords))
@@ -2475,4 +2343,386 @@ plot_mem_selection_summary <- function(swm_mem_summary,
   }
   
   invisible(list(panel_A = p_a, panel_B = p_b, combined = fig))
+}
+
+# ============================================================================
+# export_spatial_word_tables — publication-ready Word (.docx) tables of the
+# spatial results of INTEREST only:
+#   Table 1  SWM/MEM selection per combination (Bauman 2018): optimal SWM,
+#            scale family, adjusted R2 — significant combinations only.
+#   Table 2  Getis-Ord Gi* local clustering — combinations with >= 1 cluster.
+#   Table 3  Spatial GLS distance-to-centre effect — significant only.
+# flextable + officer, styled as the interspecific Word tables.
+# ============================================================================
+export_spatial_word_tables <- function(swm_mem_summary, getis_summary, gls_summary,
+                                       export_dir, alpha = 0.05, focus = NULL) {
+  # focus = list(species = "...", site = "...") restricts ALL tables to that
+  # focal combination (the hypothesis target), regardless of significance.
+  # When focus = NULL, tables fall back to "notable" rows (significant / with
+  # clusters).
+
+  stopifnot(requireNamespace("flextable", quietly = TRUE),
+            requireNamespace("officer",   quietly = TRUE))
+  if (!dir.exists(export_dir)) dir.create(export_dir, recursive = TRUE, showWarnings = FALSE)
+
+  foc <- function(df) if (!is.null(focus))
+    dplyr::filter(df, species == focus$species, site == focus$site) else df
+
+  trait_lab <- function(x) dplyr::recode(x,
+    "ultimate_tensile_strength" = "UTS", "maximum_strain" = "εmax",
+    "young_modulus" = "Ey", "density" = "ρ", "specific_modulus" = "E'")
+  sp_lab <- function(x) dplyr::recode(as.character(x),
+    "bacaba" = "O. bacaba", "bataua" = "O. bataua", "oleracea" = "E. oleracea",
+    "paramaca" = "A. paramaca", "sciophilum" = "A. sciophilum")
+
+  style_ft <- function(ft, caption) {
+    ft |>
+      flextable::set_caption(caption = caption) |>
+      flextable::bold(part = "header") |>
+      flextable::italic(j = "Species", part = "body") |>
+      flextable::align(align = "center", part = "all") |>
+      flextable::align(j = "Species", align = "left", part = "body") |>
+      flextable::fontsize(size = 9, part = "all") |>
+      flextable::font(fontname = "Times New Roman", part = "all") |>
+      flextable::border_outer(part = "all", border = officer::fp_border(width = 1.5)) |>
+      flextable::border_inner_h(part = "body", border = officer::fp_border(width = 0.5)) |>
+      flextable::border_inner_v(part = "all",  border = officer::fp_border(width = 0.5)) |>
+      flextable::autofit()
+  }
+
+  # --- Table 1: SWM/MEM selection per combination -----------------------------
+  d1 <- foc(swm_mem_summary)
+  if (is.null(focus)) d1 <- dplyr::filter(d1, overall_significant)
+  t1 <- d1 |>
+    dplyr::transmute(
+      Species = sp_lab(species), Site = site, Trait = trait_lab(response),
+      `Best SWM` = best_swm, `Scale family` = swm_family,
+      `R2adj` = round(best_r2_adj, 3), `n MEM` = n_mem_best,
+      Sig = ifelse(overall_significant, "*", "")) |>
+    dplyr::arrange(Species, Site, Trait)
+
+  # --- Table 2: Getis-Ord local clustering ------------------------------------
+  d2 <- foc(getis_summary)
+  if (is.null(focus)) d2 <- dplyr::filter(d2, (n_hotspot + n_coldspot) > 0)
+  t2 <- d2 |>
+    dplyr::transmute(
+      Species = sp_lab(species), Site = site, Trait = trait_lab(response),
+      `n total` = n_total, `n hotspot` = n_hotspot, `n coldspot` = n_coldspot,
+      `max Z*` = max_Zstar, `min Z*` = min_Zstar) |>
+    dplyr::arrange(Species, Site, Trait)
+
+  # --- Table 3: spatial GLS distance effect (significant by the raw p) --------
+  # One model = one p-value: the raw parametric GLS p (no multiple-testing
+  # correction), matching the a-priori distance hypothesis per trait.
+  d3 <- foc(gls_summary)
+  if (is.null(focus)) d3 <- dplyr::filter(d3, !is.na(p_param) & p_param < alpha)
+  t3 <- d3 |>
+    dplyr::transmute(
+      Species = sp_lab(species), Site = site, Trait = trait_lab(response),
+      `beta dist.` = round(beta_distance, 3), SE = round(se_distance, 3),
+      p   = signif(p_param, 3),
+      Sig = dplyr::case_when(p_param < 0.001 ~ "***", p_param < 0.01 ~ "**",
+                             p_param < 0.05 ~ "*", TRUE ~ ""),
+      `resid. SAC` = ifelse(sac_residuelle, "yes", "no")) |>
+    dplyr::arrange(Species, Site, Trait)
+
+  ft <- function(df, cap) if (nrow(df) > 0) style_ft(flextable::flextable(df), cap) else NULL
+
+  ft1 <- ft(t1, "Table 1. SWM/MEM selection per species x site x trait (Bauman 2018): optimal spatial weighting matrix, scale family and adjusted R2. Significant combinations only.")
+  ft2 <- ft(t2, "Table 2. Getis-Ord Gi* local clustering (min_conn1, inverse distance): number of hotspot / coldspot individuals (|Z| > 1.96, 999 permutations). Combinations with at least one significant cluster.")
+  ft3 <- ft(t3, "Table 3. Spatial GLS: distance-to-centre effect on mechanical traits (beta, SE, raw GLS p-value). Significant effects only (raw p < 0.05); resid. SAC = residual spatial autocorrelation (Moran on GLS residuals).")
+
+  add_tbl <- function(doc, title, ftx) {
+    doc <- officer::body_add_par(doc, title, style = "heading 2")
+    doc <- if (is.null(ftx))
+             officer::body_add_par(doc, "No results of interest.", style = "Normal")
+           else flextable::body_add_flextable(doc, ftx)
+    officer::body_add_par(doc, "", style = "Normal")
+  }
+
+  doc <- officer::read_docx()
+  doc <- add_tbl(doc, "Table 1. SWM/MEM selection per combination (Bauman 2018)", ft1)
+  doc <- add_tbl(doc, "Table 2. Getis-Ord local clustering",                      ft2)
+  doc <- add_tbl(doc, "Table 3. Spatial GLS distance-to-centre effect",           ft3)
+
+  target <- file.path(export_dir, "SPATIAL_TABLES_WORD.docx")
+  print(doc, target = target)
+  cat("[OK] Spatial Word tables saved:", target, "\n")
+  invisible(target)
+}
+
+# ============================================================================
+# export_getis_fwer_supp — SUPPLEMENTARY / OPTIONAL (not used by the Getis maps
+# nor by the reported analysis). Per-point Getis-Ord Gi* p-values with a
+# family-wise error-rate (FWER) correction, following Ord & Getis (1995, §6).
+#
+# For each map = (species x site x response), the n local Gi* statistics form a
+# family of n dependent tests (the "search for hot spots", §6). Per point we add:
+#   p_perm        raw two-sided permutation p (999 sims) — the base p-value
+#   p_sidak       Sidak-adjusted FWER p:  1 - (1 - p_perm)^n
+#   p_bonf        Bonferroni-adjusted FWER p:  min(1, n * p_perm)
+#   z_crit_sidak  per-family critical |Z| for the normal reference (their Table 3):
+#                 z = qnorm(1 - alpha1/2),  alpha1 = 1 - (1 - alpha)^(1/n)
+#   sig_*         FWER decisions at `alpha`
+#
+# CAVEATS (Ord & Getis 1995): the Sidak/Bonferroni bound is CONSERVATIVE because
+# the Gi* are positively correlated (§5) — it is a lower bound on significance.
+# It is the frame for an UNFOCUSED whole-map scan; for the FOCUSED ring-ditch
+# hypothesis the confirmatory test is the spatial GLS, not this scan. The family
+# is one trait map (species x site x response); it does NOT correct across traits.
+# ============================================================================
+export_getis_fwer_supp <- function(getis_df,
+                                   export_dir = NULL,
+                                   alpha      = 0.05,
+                                   matrix_lab = NA_character_) {
+
+  stopifnot(all(c("species", "site", "response", "Gistar_Z", "Gistar_P")
+                %in% names(getis_df)))
+
+  pts <- getis_df |>
+    dplyr::filter(!is.na(Gistar_Z), !is.na(Gistar_P)) |>
+    dplyr::group_by(species, site, response) |>
+    dplyr::mutate(
+      n_family     = dplyr::n(),
+      alpha1       = 1 - (1 - alpha)^(1 / n_family),
+      z_crit_sidak = round(stats::qnorm(1 - alpha1 / 2), 3),
+      p_perm       = Gistar_P,
+      p_sidak      = 1 - (1 - Gistar_P)^n_family,
+      p_bonf       = pmin(1, n_family * Gistar_P),
+      sig_raw      = Gistar_P < alpha,
+      sig_sidak    = p_sidak  < alpha,
+      sig_bonf     = p_bonf   < alpha,
+      sig_Zsidak   = abs(Gistar_Z) > z_crit_sidak
+    ) |>
+    dplyr::ungroup() |>
+    dplyr::mutate(matrix_used = matrix_lab) |>
+    dplyr::select(matrix_used, species, site, response,
+                  dplyr::any_of(c("obs_id", "X_m", "Y_m", "value")),
+                  n_family, Gistar_Z, z_crit_sidak,
+                  p_perm, p_sidak, p_bonf,
+                  sig_raw, sig_sidak, sig_bonf, sig_Zsidak) |>
+    dplyr::arrange(species, site, response, dplyr::desc(abs(Gistar_Z)))
+
+  summ <- pts |>
+    dplyr::group_by(species, site, response) |>
+    dplyr::summarise(
+      n            = dplyr::first(n_family),
+      z_crit_sidak = dplyr::first(z_crit_sidak),
+      n_sig_raw    = sum(sig_raw,   na.rm = TRUE),
+      n_sig_sidak  = sum(sig_sidak, na.rm = TRUE),
+      n_sig_bonf   = sum(sig_bonf,  na.rm = TRUE),
+      min_p_sidak  = round(min(p_sidak, na.rm = TRUE), 4),
+      max_absZ     = round(max(abs(Gistar_Z), na.rm = TRUE), 2),
+      .groups = "drop") |>
+    dplyr::arrange(species, site, response)
+
+  if (!is.null(export_dir)) {
+    if (!dir.exists(export_dir)) dir.create(export_dir, recursive = TRUE)
+    tag <- if (is.na(matrix_lab) || matrix_lab == "") "" else paste0("_", matrix_lab)
+    write.csv(pts,  file.path(export_dir, paste0("getis_FWER", tag, "_points.csv")),
+              row.names = FALSE)
+    write.csv(summ, file.path(export_dir, paste0("getis_FWER", tag, "_summary.csv")),
+              row.names = FALSE)
+    cat("[OK] Getis FWER (Sidak) supplementary CSVs written to", export_dir, "\n")
+  }
+  invisible(list(points = pts, summary = summ))
+}
+
+# ============================================================================
+# export_getis_sensitivity_word — SUPPLEMENTARY Word (.docx) tables for the
+# Getis-Ord SWM sensitivity over the bounded / paper-coherent candidate set.
+#   Table S1  neighbourhood audit (n >> m, isolates) — criteria compliance
+#   Table S2  Gi* hot+cold robustness across the candidate matrices
+#
+# comparison_df : output of run_getis_matrix_comparison()
+# neigh_df      : rbind of swm_neighbourhood_diag() with a `matrix` column
+# matrices      : ordered candidate names (columns of Table S2)
+# band_mat/graph_mat : representative names for the S1 two groups
+# ============================================================================
+export_getis_sensitivity_word <- function(comparison_df, neigh_df,
+                                          export_dir,
+                                          matrices  = c("topo_binary","topo",
+                                                        "min_conn1","min_conn2"),
+                                          band_mat  = "topo",
+                                          graph_mat = "min_conn1") {
+
+  stopifnot(requireNamespace("flextable", quietly = TRUE),
+            requireNamespace("officer",   quietly = TRUE))
+  if (!dir.exists(export_dir)) dir.create(export_dir, recursive = TRUE, showWarnings = FALSE)
+
+  trait_lab <- function(x) dplyr::recode(x,
+    "ultimate_tensile_strength" = "UTS", "maximum_strain" = "εmax",
+    "young_modulus" = "Ey", "density" = "ρ", "specific_modulus" = "E'")
+  sp_lab <- function(x) dplyr::recode(as.character(x),
+    "bacaba" = "O. bacaba", "bataua" = "O. bataua", "oleracea" = "E. oleracea",
+    "paramaca" = "A. paramaca", "sciophilum" = "A. sciophilum")
+
+  style_ft <- function(ft, caption) {
+    ft |>
+      flextable::set_caption(caption = caption) |>
+      flextable::bold(part = "header") |>
+      flextable::italic(j = "Species", part = "body") |>
+      flextable::align(align = "center", part = "all") |>
+      flextable::align(j = "Species", align = "left", part = "body") |>
+      flextable::fontsize(size = 9, part = "all") |>
+      flextable::font(fontname = "Times New Roman", part = "all") |>
+      flextable::border_outer(part = "all", border = officer::fp_border(width = 1.5)) |>
+      flextable::border_inner_h(part = "body", border = officer::fp_border(width = 0.5)) |>
+      flextable::border_inner_v(part = "all",  border = officer::fp_border(width = 0.5)) |>
+      flextable::autofit()
+  }
+
+  # --- Table S1: neighbourhood audit (band vs min-connected) ------------------
+  band  <- neigh_df |> dplyr::filter(matrix == band_mat)
+  graph <- neigh_df |> dplyr::filter(matrix == graph_mat)
+  s1 <- band |>
+    dplyr::transmute(Species = sp_lab(species), Site = site, n = n,
+                     `Band m_med` = m_med, `Band iso` = n_iso,
+                     `Band m/n` = m_over_n) |>
+    dplyr::left_join(
+      graph |> dplyr::transmute(Species = sp_lab(species), Site = site,
+                                `MinConn m_med` = m_med, `MinConn iso` = n_iso,
+                                `MinConn m/n` = m_over_n),
+      by = c("Species", "Site")) |>
+    dplyr::arrange(Species, Site)
+
+  # --- Table S2: Gi* robustness (n_sig |Z| with permutation count in parens) --
+  s2_long <- comparison_df |>
+    dplyr::mutate(matrix = as.character(matrix),
+                  cell = paste0(n_sig, " (", n_perm_sig, ")")) |>
+    dplyr::select(species, site, response, matrix, cell, n_sig)
+  keep <- s2_long |>
+    dplyr::group_by(species, site, response) |>
+    dplyr::summarise(tot = sum(n_sig, na.rm = TRUE), .groups = "drop") |>
+    dplyr::filter(tot > 0)
+  s2 <- s2_long |>
+    dplyr::semi_join(keep, by = c("species", "site", "response")) |>
+    dplyr::select(-n_sig) |>
+    tidyr::pivot_wider(names_from = matrix, values_from = cell) |>
+    dplyr::transmute(Species = sp_lab(species), Site = site,
+                     Trait = trait_lab(response),
+                     dplyr::across(dplyr::any_of(matrices))) |>
+    dplyr::arrange(Species, Site, Trait)
+
+  ft <- function(df, cap) if (nrow(df) > 0) style_ft(flextable::flextable(df), cap) else NULL
+  ft1 <- ft(s1, paste0(
+    "Table S1. Neighbourhood diagnostics of the bounded Getis-Ord candidate matrices. ",
+    "n = points; m_med = median neighbours; iso = isolates; m/n = median neighbours / n ",
+    "(small = local, n >> m). 'Band' = enclosure-radius band (topo, topo_binary, identical ",
+    "connectivity); 'MinConn' = minimum-connected graph (min_conn1/2, identical connectivity). ",
+    "Isolates get an undefined Gi* (conservative); m/n near 1 indicates a near-complete graph."))
+  ft2 <- ft(s2, paste0(
+    "Table S2. Getis-Ord Gi* robustness across the bounded distance-based matrices. ",
+    "Each cell: number of significant individuals |Z| > 1.96 (hot + cold), with the ",
+    "999-permutation-significant count in parentheses. Combinations with at least one ",
+    "significant spot. topo_binary = binary band (Getis & Ord 1992); topo = inverse-distance ",
+    "band; min_conn1/2 = minimum-connected graph (1/d, 1/d2)."))
+
+  add_tbl <- function(doc, title, ftx) {
+    doc <- officer::body_add_par(doc, title, style = "heading 2")
+    doc <- if (is.null(ftx))
+             officer::body_add_par(doc, "No results.", style = "Normal")
+           else flextable::body_add_flextable(doc, ftx)
+    officer::body_add_par(doc, "", style = "Normal")
+  }
+
+  doc <- officer::read_docx()
+  doc <- add_tbl(doc, "Table S1. Neighbourhood diagnostics (candidate audit)",  ft1)
+  doc <- add_tbl(doc, "Table S2. Gi* robustness across bounded SWMs",           ft2)
+
+  target <- file.path(export_dir, "SPATIAL_GETIS_SENSITIVITY_SUPP.docx")
+  print(doc, target = target)
+  cat("[OK] Getis sensitivity Word tables saved:", target, "\n")
+  invisible(target)
+}
+
+# ============================================================================
+# extract_swm_scores — long table of the per-SWM adjusted R2 (all candidates)
+# for every species x site x trait, from the raw run_swm_selection_bauman()
+# output. Uses the global-test R2 (full MEM model) so ALL candidate SWMs are
+# comparable, plus the Sidak-significance flag.
+# ============================================================================
+extract_swm_scores <- function(swm_selection) {
+  dplyr::bind_rows(lapply(swm_selection, function(res) {
+    gt <- res$global_tests
+    if (is.null(gt) || length(gt) == 0) return(NULL)
+    dplyr::bind_rows(lapply(names(gt), function(sw) {
+      g <- gt[[sw]]
+      data.frame(species  = res$species, site = res$site, response = res$response,
+                 swm_name = sw,
+                 r2_adj   = as.numeric(g$r2_adj_global),
+                 global_p = as.numeric(g$p_value),
+                 significant = isTRUE(g$significant),
+                 best     = !is.na(res$best_swm) && sw == res$best_swm,
+                 stringsAsFactors = FALSE)
+    }))
+  }))
+}
+
+# ============================================================================
+# plot_swm_scores_by_combination — one figure per species x site: adjusted R2
+# of each candidate SWM, faceted by trait (vertically stacked), 180 mm wide,
+# shared legend (SWM family + Sidak significance). Lets one read, per trait,
+# which neighbourhood scheme / scale captures the spatial structure.
+# ============================================================================
+plot_swm_scores_by_combination <- function(scores_df, export_dir = NULL,
+                                           width_mm = 180, dpi = 300) {
+  if (is.null(scores_df) || nrow(scores_df) == 0) {
+    warning("Empty swm scores — nothing to plot."); return(invisible(NULL))
+  }
+  if (!is.null(export_dir)) dir.create(export_dir, recursive = TRUE, showWarnings = FALSE)
+
+  swm_order <- c("min_conn1", "topo", "delaunay", "gabriel", "relative",
+                 "inv_dist1", "expdecay_auto")
+
+  scores_df <- scores_df |>
+    dplyr::mutate(
+      Family   = .matrix_category(swm_name),
+      swm_name = factor(swm_name, levels = intersect(swm_order, unique(swm_name))),
+      Trait    = dplyr::recode(response, !!!RESPONSE_LABELS)
+    )
+
+  plots <- list()
+  combos <- unique(scores_df[, c("species", "site")])
+
+  for (i in seq_len(nrow(combos))) {
+    sp <- combos$species[i]; st <- combos$site[i]
+    d  <- dplyr::filter(scores_df, species == sp, site == st)
+    if (nrow(d) == 0) next
+
+    p <- ggplot2::ggplot(
+        d, ggplot2::aes(x = swm_name, y = r2_adj, fill = Family, alpha = significant)) +
+      ggplot2::geom_col(colour = "grey30", linewidth = 0.2, width = 0.72) +
+      ggplot2::facet_wrap(~ Trait, ncol = 1, strip.position = "right") +
+      ggplot2::scale_alpha_manual(
+        values = c(`TRUE` = 1, `FALSE` = 0.35), breaks = c(TRUE, FALSE),
+        labels = c("significant (Šidák)", "n.s."), name = NULL,
+        drop = FALSE) +
+      ggplot2::labs(
+        title = paste0(stringr::str_to_title(sp), "  ·  ", st),
+        subtitle = "Adjusted R² of the MEM model per candidate SWM",
+        x = NULL, y = "Adjusted R²", fill = "SWM family") +
+      ggplot2::theme_bw(base_size = 9) +
+      ggplot2::theme(
+        legend.position = "bottom",
+        legend.box      = "vertical",
+        axis.text.x     = ggplot2::element_text(angle = 30, hjust = 1, size = 8),
+        strip.text.y    = ggplot2::element_text(angle = 0, face = "bold"),
+        panel.grid.major.x = ggplot2::element_blank()) +
+      ggplot2::guides(fill  = ggplot2::guide_legend(order = 1, override.aes = list(alpha = 1)),
+                      alpha = ggplot2::guide_legend(order = 2))
+
+    plots[[paste(sp, st, sep = "_")]] <- p
+
+    if (!is.null(export_dir)) {
+      n_tr   <- dplyr::n_distinct(d$Trait)
+      h_mm   <- 45 + 33 * n_tr                 # base (title+legend) + per-facet
+      ggplot2::ggsave(
+        file.path(export_dir, paste0("swm_scores_", sp, "_", st, ".png")),
+        plot = p, width = width_mm, height = h_mm, units = "mm",
+        dpi = dpi, bg = "white", limitsize = FALSE)
+      cat("[OK] swm_scores figure:", sp, "@", st, "\n")
+    }
+  }
+  invisible(plots)
 }

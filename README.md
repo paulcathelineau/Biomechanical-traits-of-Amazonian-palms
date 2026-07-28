@@ -48,7 +48,6 @@ Analysis_main_QII/
 │   ├── main_interspecific.R             # entry point — interspecific analysis
 │   ├── main_intraspecific.R             # entry point — intraspecific analysis
 │   ├── main_spatial.R                   # entry point — spatial analysis
-│   ├── Supplement_figures.R             # supplementary figure: Moran's I by SWM type
 │   ├── Carto-MC87.R                     # standalone map of the MC87 ring-ditch site
 │   │
 │   ├── interspecific/
@@ -66,8 +65,10 @@ Analysis_main_QII/
 │   │
 │   └── spatial/
 │       ├── prep_data_spatial.R
-│       ├── spatial_model.R              # SWM builders, Moran, Getis-Ord, LMM, GLS
-│       └── spatial_figures.R            # maps, tables and result figures
+│       ├── spatial_model.R              # SWM builders, Getis-Ord, SWM/MEM selection, LMM, GLS
+│       ├── spatial_figures.R            # maps, connectivity, result figures, Word tables
+│       ├── test_getis_sensitivity.R     # Getis-Ord SWM sensitivity (diagnostic, not sourced by main)
+│       └── make_getis_sensitivity_supp.R # standalone: regenerates the Getis supplementary tables
 │
 └── Out/
     ├── interspe_lmer/                   # figures, tables (CSV/PNG) and Word tables (flat)
@@ -80,8 +81,8 @@ Analysis_main_QII/
     │
     └── spatial_lmer/
         ├── getis_ord/ , getis_ord_gi_only/ , getis_ord_gistar_only/
-        ├── moran_tables_png/ , mem_selection/ , swm_connectivity/
-        ├── gls_spatial/ , bubble_maps/ , r2_decomposition/ , supplement_figures/
+        ├── mem_selection/ , swm_connectivity/ , gls_spatial/
+        ├── bubble_maps/ , r2_decomposition/ , SPATIAL_TABLES_WORD.docx
 ```
 
 > Note: candidate intraspecific models are **null / site / ontogeny / full**,
@@ -137,16 +138,28 @@ figures); the spatial analysis adds a dedicated spatial-structure stage.
 - Post-hoc: Tukey contrasts / compact-letter displays.
 
 ### 4. Spatial structure (spatial analysis only)
-- Candidate spatial weighting matrices (SWM) and SWM/MEM selection (Bauman 2018).
-- Global spatial autocorrelation (**Moran's I**).
-- Local clustering (**Getis-Ord Gi / Gi★**), classified with two-sided
-  normal-reference |Z| thresholds; significance from 999 conditional
-  permutations.
-- Moran test on model residuals to validate each spatial model.
+- Candidate spatial weighting matrices (SWM): distance-based (db-MEM) **and**
+  graph-based (gb-MEM: Delaunay, Gabriel, relative-neighbour graphs).
+- **SWM/MEM selection per combination** (Bauman 2018): the optimal SWM is
+  chosen per species × site × trait by the adjusted R² of its MEMs, with
+  type-I error control. This is the primary spatial-structure analysis and
+  subsumes a separate global Moran's I test (MEM eigenvalues *are* Moran's I;
+  Dray et al. 2006), which was therefore removed.
+- Local clustering (**Getis-Ord Gi / Gi★**) using the original Getis & Ord
+  (1992) statistic: a **uniform binary distance band at the ring-ditch enclosure
+  radius** (`r = sqrt(A / pi)`), chosen *a priori* and bounded so the
+  neighbourhood stays local (`n >> m`; Ord & Getis 1995). Hot/cold spots are
+  classified with two-sided normal-reference |Z| thresholds and cross-checked
+  with 999-permutation p-values. The matrix choice is supported by a
+  **sensitivity analysis** over the bounded distance-based candidates (binary vs
+  inverse-distance band, minimum-connected graphs) — see
+  `spatial/test_getis_sensitivity.R`.
+- Moran test on model **residuals** to validate each spatial model.
 
-### 5. Visualisation
-- Boxplots, ridgelines, model-based predictions, PCA / LDA, hotspot maps,
-  connectivity graphs, and publication-ready summary tables.
+### 5. Visualisation and tables
+- Hotspot maps, connectivity graphs, GLS/LMM figures, and publication-ready
+  Word tables (`SPATIAL_TABLES_WORD.docx`: SWM/MEM selection, Getis-Ord
+  clustering, spatial GLS).
 
 ## Usage
 
@@ -172,10 +185,12 @@ Each main script is self-contained and sources its own libraries:
 
 Optional standalone scripts:
 
-- `R/Supplement_figures.R` — supplementary Moran's I / SWM figure; run **after**
-  `main_spatial.R`, which produces its input (`Out/spatial_lmer/table_moran_significatif.csv`).
 - `R/Carto-MC87.R` — MC87 site map; fully standalone (reads the workbooks
   directly), writes PNGs to the working directory.
+- `R/spatial/make_getis_sensitivity_supp.R` — regenerates the Getis-Ord
+  **supplementary** material (SWM sensitivity CSV + Word tables S1/S2, and the
+  optional FWER/Šidák tables) without running `main_spatial.R` or downloading
+  the DEM. Source it with `R.Rproj` open; outputs go to `Out/spatial_lmer/`.
 
 Within each `R/<analysis>/` sub-folder, files follow the logical order:
 data preparation → diagnostics → model fitting → figures.
