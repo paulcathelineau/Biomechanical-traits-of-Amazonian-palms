@@ -2,19 +2,20 @@
 # spatial_model.R
 #
 # Spatial models and tests: construction of spatial weight matrices (SWM),
-# global Moran tests, Getis-Ord, SWM/MEM selection (Bauman 2018), per-site
-# LMMs, distance/ontogeny R2 decomposition, and per-species x site spatial GLS.
+# Getis-Ord, SWM/MEM selection (Bauman 2018), per-site LMMs, distance/ontogeny
+# R2 decomposition, and per-species x site spatial GLS. The global Moran's I on
+# raw traits was removed (subsumed by the MEM analysis); the Moran test on model
+# RESIDUALS is kept (section 0) as a validation diagnostic.
 #
 # File structure:
 #   0. Generic internal helpers (parsing, lookup, permutation, p-values,
 #      Moran test on residuals)
 #   1. Construction of distance and spatial weight matrices
-#   2. Moran tests (global)
-#   3. Getis-Ord (Gi / Gi*)
-#   4. SWM/MEM selection (Bauman 2018)
-#   5. Per-site LMM
-#   6. Species vs distance disentangling (R2 decomposition engine)
-#   7. Per-species x site spatial GLS
+#   2. Getis-Ord (Gi / Gi*)
+#   3. SWM/MEM selection (Bauman 2018)
+#   4. Per-site LMM
+#   5. Species vs distance disentangling (R2 decomposition engine)
+#   6. Per-species x site spatial GLS
 # ==============================================================================
 
 library(dplyr)
@@ -44,7 +45,9 @@ library(igraph)
   dplyr::case_when(
     matrix_col %in% c("min_conn1", "min_conn2")         ~ "Minimum connected distance",
     matrix_col == "topo"                                ~ "Topographic threshold",
+    matrix_col %in% c("inv_dist1", "inv_dist2")         ~ "Global distance decay",
     matrix_col %in% c("expdecay_topo", "expdecay_auto") ~ "Exponential decay",
+    matrix_col %in% c("delaunay", "gabriel", "relative", "mst") ~ "Graph-based (gb-MEM)",
     TRUE                                               ~ "Other"
   )
 }
@@ -92,20 +95,23 @@ library(igraph)
 # binary/uniform matrix. This meant Gi and Gi* were, in practice, computed
 # on two different definitions of "neighbour weight".
 #
-# This helper instead keeps each unit's original relative weights towards
-# its neighbours, and inserts a self-weight computed from those same
-# weights (mean by default — a standard, defensible convention when there
-# is no meaningful "distance to self"), before row-standardising the whole
-# set again. Units with no neighbours get a self-weight of 1 (they become
-# entirely self-referential, as spdep expects).
+# This helper instead keeps each unit's original relative weights towards its
+# neighbours, and inserts a self-weight computed from those same weights, before
+# row-standardising the whole set again. Default = "max": the focal point is at
+# distance 0 (the closest of all), so under inverse distance it should carry the
+# largest weight = its nearest-neighbour weight (1/d_min). This is the
+# IDW-consistent, parameter-free convention (= Ord & Getis 1995's 1/(a+d) with
+# a = d_min). Units with no neighbours get a self-weight of 1 (entirely
+# self-referential, as spdep expects).
 #
 # @param lw          A listw object (as produced by nb2listw / mat2listw).
 # @param self_weight How to derive the self-weight from a unit's existing
-#                     neighbour weights: "mean" (default), "max", or "one".
+#                     neighbour weights: "max" (default, IDW-consistent),
+#                     "mean", or "one".
 #
 # @return A new listw object including self-neighbours, style = "W".
 # ------------------------------------------------------------------------------
-.add_self_weight <- function(lw, self_weight = c("mean", "max", "one")) {
+.add_self_weight <- function(lw, self_weight = c("max", "mean", "one")) {
   
   self_weight <- match.arg(self_weight)
   
@@ -415,44 +421,39 @@ build_weights_mst <- function(coords_by_site, power = 1) {
   })
 }
 
-
-# ==============================================================================
-# 2. MORAN TESTS (GLOBAL ONLY)
-# ==============================================================================
-
 # ------------------------------------------------------------------------------
-# Global Moran tests (normal, randomisation, Monte Carlo) — for several SWMs
-# at once. This is the only "global" Moran diagnostic kept in the pipeline;
-# see test_moran_on_residuals() (section 0) for the residual-side check.
+# Graph-based neighbour graphs (gb-MEM): Delaunay triangulation, Gabriel graph,
+# relative neighbourhood graph. Parameter-free geometrical connection schemes
+# (Dray et al. 2006; Bauman et al. 2018) that adapt to point density and
+# guarantee connectivity (no isolates). Edges are weighted by inverse distance —
+# as the distance-based matrices — and row-standardised (style = "W"), so the
+# gb-MEM differ from the db-MEM only in WHO is connected, not in HOW.
 # ------------------------------------------------------------------------------
-run_moran_tests <- function(x, listw_by_name, zero.policy = TRUE, nsim = 999) {
-  
-  x <- x[!is.na(x)]
-  if (length(x) < 5) stop("Vector too short for Moran's I")
-  stopifnot(is.numeric(x), is.list(listw_by_name))
-  
-  results <- lapply(names(listw_by_name), function(nm) {
-    
-    lw <- listw_by_name[[nm]]
-    
-    moran_norm <- moran.test(x, lw, zero.policy = zero.policy, randomisation = FALSE)
-    moran_rand <- moran.test(x, lw, zero.policy = zero.policy, randomisation = TRUE)
-    moran_mc   <- moran.mc(x, lw, zero.policy = zero.policy, nsim = nsim)
-    
-    data.frame(
-      Matrix  = nm,
-      Moran_I = moran_norm$estimate[["Moran I statistic"]],
-      P_norm  = moran_norm$p.value,
-      P_rand  = moran_rand$p.value,
-      P_mc    = moran_mc$p.value
+build_weights_graph <- function(coords_by_site,
+                                graph_type = c("delaunay", "gabriel", "relative"),
+                                power = 1) {
+  graph_type <- match.arg(graph_type)
+
+  lapply(coords_by_site, function(d) {
+    if (is.null(d) || nrow(d) < 3) return(NULL)
+    coords <- as.matrix(d[, c("X_m", "Y_m")])
+
+    nb <- tryCatch(
+      switch(graph_type,
+             delaunay = spdep::tri2nb(coords),
+             gabriel  = spdep::graph2nb(spdep::gabrielneigh(coords),  sym = TRUE),
+             relative = spdep::graph2nb(spdep::relativeneigh(coords), sym = TRUE)),
+      error = function(e) { warning("gb-MEM (", graph_type, ") failed: ", e$message); NULL }
     )
+    if (is.null(nb)) return(NULL)
+
+    tryCatch(.nb_to_weighted_listw(nb, coords, power), error = function(e) NULL)
   })
-  
-  do.call(rbind, results)
 }
 
+
 # ==============================================================================
-# 3. GETIS-ORD
+# 2. GETIS-ORD
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -488,8 +489,11 @@ run_getis_ord <- function(df, valid_keys, responses,
     W_bio <- listw_star_by_key[[key]]
     if (is.null(W_bio)) { warning("No Gi* matrix for: ", key); next }
     
+    # self_weight = "max": the focal point is the closest (distance 0), so it
+    # takes the largest neighbour weight (= 1/d_min) — the IDW-consistent, para-
+    # meter-free convention (= Ord & Getis 1995's 1/(a+d) with a = d_min).
     W_gstar <- tryCatch(
-      .add_self_weight(W_bio, self_weight = "mean"),
+      .add_self_weight(W_bio, self_weight = "max"),
       error = function(e) NULL
     )
     if (is.null(W_gstar)) { warning("Could not build W_gstar for: ", key); next }
@@ -538,7 +542,7 @@ run_getis_ord <- function(df, valid_keys, responses,
 }
 
 # ==============================================================================
-# 4. SWM/MEM SELECTION (Bauman et al. 2018)
+# 3. SWM/MEM SELECTION (Bauman et al. 2018)
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -738,7 +742,7 @@ summarize_swm_mem_selection <- function(swm_selection) {
 
 
 # ==============================================================================
-# 5. PER-SITE LMM
+# 4. PER-SITE LMM
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -877,7 +881,7 @@ run_lmm_by_site <- function(df,
 
 
 # ==============================================================================
-# 6. SPECIES VS DISTANCE DISENTANGLING
+# 5. SPECIES VS DISTANCE DISENTANGLING
 # ==============================================================================
 #
 # For each site x response x species, three nested models are fitted:
@@ -1040,7 +1044,7 @@ run_species_distance_disentangling <- function(df,
 
 
 # ==============================================================================
-# 7. PER-SPECIES x SITE SPATIAL GLS
+# 6. PER-SPECIES x SITE SPATIAL GLS
 # ==============================================================================
 
 # ------------------------------------------------------------------------------

@@ -9,11 +9,12 @@
 #   strain, modulus, density) is spatially structured within ring-ditch
 #   enclosure sites, and disentangle spatial autocorrelation from confounding
 #   species and ontogenetic effects.
-#   Approach: build and compare candidate spatial weight matrices (SWM), test
-#   global spatial autocorrelation (Moran's I) and local clustering (Getis-Ord
-#   Gi / Gi*), then fit spatial LMMs and spatial GLS models to quantify the
-#   distance-to-centre effect while controlling for species and ontogeny,
-#   validating each model with a Moran test on its residuals.
+#   Approach: build candidate spatial weight matrices (SWM, db-MEM + gb-MEM),
+#   characterise spatial structure per combination via SWM/MEM selection
+#   (Bauman 2018) and local clustering (Getis-Ord Gi / Gi*), then fit spatial
+#   LMMs and spatial GLS models to quantify the distance-to-centre effect while
+#   controlling for species and ontogeny, validating each model with a Moran
+#   test on its RESIDUALS.
 #
 # TRAITS ANALYSED
 #   ultimate tensile strength (UTS), maximum strain, Young's modulus (Ey),
@@ -21,7 +22,7 @@
 #
 # REQUIRED SOURCE FILES  (sourced below, in R/spatial/)
 #   prep_data_spatial.R   import, clean, ontogeny proxy, UTM, distances
-#   spatial_model.R       SWM builders, Moran, Getis-Ord, LMM, GLS
+#   spatial_model.R       SWM builders, Getis-Ord, SWM/MEM selection, LMM, GLS
 #   spatial_figures.R     maps, connectivity, tables and result figures
 #
 # REQUIRED INPUT DATA
@@ -41,9 +42,9 @@
 # WORKFLOW
 #   PART 1  Data + coordinates + candidate weight matrices
 #   PART 2  Valid combinations + SWM construction (dispatcher)
-#   PART 3  Moran's I (global) + SWM/MEM selection
+#   PART 3  SWM/MEM selection per combination (Bauman 2018)
 #   PART 4  Getis-Ord (Gi + Gi*)
-#   PART 5  LMM + Moran on residuals
+#   PART 5  LMM + Moran on residuals (model validation)
 #   PART 6  Spatial GLS by species x site + R² decomposition figure
 # ============================================================================
 
@@ -96,7 +97,6 @@ paths <- list(
   gi_only              = here("Out", "spatial_lmer", "getis_ord_gi_only"),
   gistar_only          = here("Out", "spatial_lmer", "getis_ord_gistar_only"),
   getis                = here("Out", "spatial_lmer", "getis_ord"),
-  moran_png            = here("Out", "spatial_lmer", "moran_tables_png"),
   mem_selection        = here("Out", "spatial_lmer", "mem_selection"),
   swm_connectivity     = here("Out", "spatial_lmer", "swm_connectivity"),
   gls_spatial          = here("Out", "spatial_lmer", "gls_spatial"),
@@ -321,13 +321,18 @@ build_swm <- function(type, dist_by_site, coords_by_site,
                       thresholds_by_site = NULL, power = 1) {
   
   # Types independent of any per-site threshold — direct dispatch
-  if (type %in% c("inv_dist1", "inv_dist2", "min_conn1", "min_conn2", "expdecay_auto")) {
+  if (type %in% c("inv_dist1", "inv_dist2", "min_conn1", "min_conn2", "expdecay_auto",
+                  "delaunay", "gabriel", "relative")) {
     return(switch(type,
                   inv_dist1     = build_weights_inverse_distance(dist_by_site, power = 1, use_threshold = FALSE),
                   inv_dist2     = build_weights_inverse_distance(dist_by_site, power = 2, use_threshold = FALSE),
                   min_conn1     = build_weights_minimal_connected(coords_by_site, power = 1),
                   min_conn2     = build_weights_minimal_connected(coords_by_site, power = 2),
-                  expdecay_auto = build_weights_exp_decay(dist_by_site)
+                  expdecay_auto = build_weights_exp_decay(dist_by_site),
+                  # gb-MEM: parameter-free geometrical graphs (IDW edge weights)
+                  delaunay      = build_weights_graph(coords_by_site, "delaunay", power = 1),
+                  gabriel       = build_weights_graph(coords_by_site, "gabriel",  power = 1),
+                  relative      = build_weights_graph(coords_by_site, "relative", power = 1)
     ))
   }
 
@@ -342,12 +347,15 @@ build_swm <- function(type, dist_by_site, coords_by_site,
       return(NULL)
     }
 
-    if (type == "topo") {
+    if (type %in% c("topo", "topo_binary")) {
+      # topo        = inverse-distance band (power 1) within the enclosure radius.
+      # topo_binary = UNIFORM binary band (power 0: 1/d^0 = 1 within the radius)
+      #               = the original Getis & Ord (1992) distance-band statistic.
       build_weights_inverse_distance(
         dist_by_site       = setNames(list(D), site_name),
         thresholds_by_site = data.frame(site = site_name, spatial_threshold_m = thr),
         site_col           = "site",
-        power              = 1,
+        power              = if (type == "topo_binary") 0 else 1,
         use_threshold      = TRUE
       )[[1]]
     } else {  # expdecay_topo
@@ -362,8 +370,20 @@ build_swm <- function(type, dist_by_site, coords_by_site,
   out
 }
 
-swm_types <- c("inv_dist1", "inv_dist2", "min_conn1", "min_conn2",
-               "topo", "expdecay_topo", "expdecay_auto")
+# Candidate SWMs span two logics, matched to the MEM analysis which
+# characterises spatial structure at ALL scales:
+#   - LOCAL / bounded neighbourhoods (min_conn1, topo, gb-MEM) — probe local
+#     structure;
+#   - continuous distance-decay on the complete graph (inv_dist1 = 1/d,
+#     expdecay_auto = exp(-d / mean-NN)) — probe BROAD-scale structure (Tobler /
+#     PCNM tradition). The permutation gate validates any broad signal as real,
+#     not overfit.
+# (The Getis-Ord LOCAL hypothesis uses a bounded matrix, topo_binary, a priori,
+#  built separately below — it is NOT part of this MEM candidate set.)
+swm_types <- c("min_conn1",                          # bounded: minimal connected (IDW)
+               "topo",                                # bounded: enclosure-scale band (IDW)
+               "delaunay", "gabriel", "relative",     # bounded: gb-MEM (Dray et al. 2006)
+               "inv_dist1", "expdecay_auto")          # distance-decay, complete graph
 
 swm_candidates <- setNames(
   lapply(swm_types, build_swm,
@@ -373,130 +393,53 @@ swm_candidates <- setNames(
   swm_types
 )
 
-# Single filtering on valid keys — used for Moran (global)
-swm_candidates_valid <- lapply(swm_candidates, `[`, valid_keys)
-
 # ============================================================================
 # ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  MATRIX CONFIGURATION — EDIT HERE ONLY                                   ║
+# ║  GETIS-ORD MATRIX — EDIT HERE ONLY                                       ║
 # ╠══════════════════════════════════════════════════════════════════════════╣
-# ║  MATRIX_NAME : GLOBAL reference matrix — Moran significant table +        ║
-# ║               Bauman SWM/MEM comparison, and global file names.          ║
-# ║  GETIS_MATRIX: LOCAL matrix — used ONLY by Getis-Ord (gi_only +           ║
-# ║               gistar_only). Independent of MATRIX_NAME.                   ║
-# ║  Possible values: "inv_dist1", "inv_dist2", "min_conn1", "min_conn2",    ║
-# ║                    "topo", "expdecay_topo", "expdecay_auto"              ║
+# ║  GETIS_MATRIX: matrix used by Getis-Ord (gi_only + gistar_only), chosen  ║
+# ║  A PRIORI = "topo_binary": the ORIGINAL Getis & Ord (1992) statistic — a  ║
+# ║  UNIFORM binary distance band at the enclosure radius r = sqrt(A/pi).     ║
+# ║  Bounded and small-m (n >> m), so the local-statistic assumptions (norma- ║
+# ║  lity, tractable correlation structure; Ord & Getis 1995 §3, §5-6) hold.  ║
+# ║  Uniform weights match a BROAD enclosure-scale anomaly (vs 1/d = topo,    ║
+# ║  which sharpens a point-cluster). Justified by a sensitivity analysis     ║
+# ║  over the bounded distance-based set (topo_binary / topo / min_conn1/2).  ║
+# ║  It is built DIRECTLY below (decoupled from swm_candidates) so that it is  ║
+# ║  NOT added to the Bauman MEM candidate set (which would tighten Sidak).   ║
+# ║  Possible values: "topo_binary", "topo", "min_conn1", "min_conn2",       ║
+# ║    "inv_dist1", "expdecay_auto", "delaunay", "gabriel", "relative"       ║
+# ║  (Getis should stay on a bounded/local one for the MC hypothesis.)        ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
-MATRIX_NAME  <- "min_conn1"   # global reference (Moran / Bauman)
-GETIS_MATRIX <- "min_conn1"   # local Getis-Ord only (inverse-distance, min. connected graph)
+GETIS_MATRIX <- "topo_binary"   # Getis & Ord (1992): binary enclosure-radius band
 
-SWM         <- swm_candidates[[GETIS_MATRIX]]   # Gi  base (Getis-Ord only)
-SWM_STAR    <- swm_candidates[[GETIS_MATRIX]]   # Gi★ base (include.self applied internally)
+# Built directly (any GETIS_MATRIX value works via build_swm), independent of
+# the swm_candidates list used by the MEM/Bauman selection.
+GETIS_SWM <- build_swm(GETIS_MATRIX,
+                       dist_by_site       = dist_by_species_site,
+                       coords_by_site     = coords_by_species_site,
+                       thresholds_by_site = topo_thresholds)
 
-cat("\n[i]  Global matrix:", MATRIX_NAME, "| Getis-Ord matrix:", GETIS_MATRIX, "\n\n")
+SWM      <- GETIS_SWM   # Gi  base (Getis-Ord only)
+SWM_STAR <- GETIS_SWM   # Gi★ base (include.self applied internally)
 
-results_moran_species_site <- list(
-  coords = coords_by_species_site[valid_keys],
-  dist   = dist_by_species_site[valid_keys],
-  W      = swm_candidates_valid
-)
+cat("\n[i]  Getis-Ord matrix:", GETIS_MATRIX, "\n\n")
 
-cat("[OK] Matrices ready. Active matrix:", MATRIX_NAME, "\n")
+cat("[OK] Matrices ready.\n")
 
 # ============================================================================
-# PART 3 — MORAN'S I (GLOBAL)
+# PART 3 — SWM/MEM SELECTION (Bauman 2018)
 # ============================================================================
-
+# Per species x site x trait, the optimal SWM is selected among all candidates
+# by the adjusted R2 of its MEMs, with type-I error control (Sidak + forward.sel).
+# This is the primary spatial-structure analysis and it SUBSUMES a separate
+# global Moran's I test (MEM eigenvalues ARE Moran's I values — Dray et al.
+# 2006), which was therefore removed. The Moran test on model RESIDUALS
+# (PART 5) is kept as a model-validation diagnostic.
 # ----------------------------------------------------------------------------
-# Moran tests on all matrices, for all combinations
-# ----------------------------------------------------------------------------
-
-results_moran <- list()
-pb <- txtProgressBar(min = 0, max = length(valid_keys) * length(responses), style = 3)
-k  <- 0
-
-for (key in valid_keys) {
-  
-  parsed <- .parse_key(key)
-  sp     <- parsed$species
-  st     <- parsed$site
-  
-  df_ss <- df %>% filter(species == sp, site == st)
-  if (nrow(df_ss) < 5) next
-  
-  for (resp in responses) {
-    
-    df_resp <- df_ss %>%
-      dplyr::select(X_m, Y_m, all_of(resp)) %>%
-      drop_na()
-    
-    if (nrow(df_resp) < 5) next
-    
-    x      <- df_resp[[resp]]
-    W_list <- lapply(results_moran_species_site$W, function(Wset) Wset[[key]])
-    W_list <- W_list[!sapply(W_list, is.null)]
-    
-    if (length(W_list) > 0) {
-      mor          <- run_moran_tests(x, W_list)
-      mor$species  <- sp
-      mor$site     <- st
-      mor$response <- resp
-      results_moran[[length(results_moran) + 1]] <- mor
-    }
-    
-    k <- k + 1
-    setTxtProgressBar(pb, k)
-  }
-}
-
-close(pb)
-cat("\n[OK] Moran's I done.\n")
-
-moran_df <- bind_rows(results_moran)
-
-# ----------------------------------------------------------------------------
-# Moran table exports
-# ----------------------------------------------------------------------------
-
-tab_moran <- table_moran_by_category(moran_df, p_col = "P_mc", alpha = 0.05)
-write.csv(tab_moran$data,
-          here(paths$export, "table_moran_complete.csv"), row.names = FALSE)
-
-tab_moran_signif <- table_moran_by_category(
-  moran_df, p_col = "P_mc", alpha = 0.05, signif_only = TRUE
-)
-write.csv(tab_moran_signif$data,
-          here(paths$export, "table_moran_significatif.csv"), row.names = FALSE)
-
-tab_moran_active <- table_moran_by_category(
-  moran_df, p_col = "P_mc", alpha = 0.05, signif_only = TRUE
-)
-tab_moran_active$data <- tab_moran_active$data %>%
-  dplyr::filter(Matrix == MATRIX_NAME)
-write.csv(
-  tab_moran_active$data,
-  here(paths$export, paste0("table_moran_", MATRIX_NAME, "_significatif.csv")),
-  row.names = FALSE
-)
-
-cat("[OK] Moran tables exported.\n")
-
-export_moran_tables_png(
-  moran_df   = moran_df,
-  export_dir = paths$moran_png,
-  p_col      = "P_mc",
-  alpha      = 0.05,
-  dpi        = 600,
-  digits     = 3
-)
-
-cat("[OK] Moran PNG tables exported to", paths$moran_png, "\n")
-
-# ----------------------------------------------------------------------------
-# SWM/MEM selection (Bauman 2018) — uses ALL candidate matrices
-# (not filtered on valid_keys: run_swm_selection_bauman filters internally
-# via its own valid_keys parameter)
+# SWM/MEM selection — uses ALL candidate matrices (run_swm_selection_bauman
+# filters internally via its own valid_keys parameter).
 # ----------------------------------------------------------------------------
 
 swm_selection <- run_swm_selection_bauman(
@@ -524,54 +467,51 @@ mem_figs <- plot_mem_selection_summary(
 print(mem_figs$combined)
 
 # ----------------------------------------------------------------------------
-# SUMMARY — optimal matrix (vote on significant combinations)
+# SUMMARY — per-combination optimal SWM (NO universal matrix).
+# Bauman (2018) optimises the SWM PER analysis; we do NOT collapse to a single
+# matrix (that would not follow Bauman). We report the distribution of the
+# selected SWM by SCALE FAMILY, plus a descriptive R² table; the full
+# per-combination result is the primary output (CSV + Word table).
 # ----------------------------------------------------------------------------
 
-vote_global <- swm_mem_summary |>
+swm_mem_summary$swm_family <- .matrix_category(swm_mem_summary$best_swm)
+
+family_dist <- swm_mem_summary |>
   dplyr::filter(overall_significant) |>
-  dplyr::count(best_swm, sort = TRUE) |>
+  dplyr::count(swm_family, sort = TRUE) |>
   dplyr::mutate(pct = round(100 * n / sum(n), 1))
 
-cat("=== Global vote (significant combinations only) ===\n")
-print(vote_global)
-
-vote_by_key <- swm_mem_summary |>
-  dplyr::filter(overall_significant) |>
-  dplyr::group_by(species, site) |>
-  dplyr::count(best_swm, sort = TRUE) |>
-  dplyr::slice_max(n, n = 1, with_ties = FALSE) |>
-  dplyr::ungroup() |>
-  dplyr::arrange(species, site)
-
-cat("\n=== Dominant matrix by species × site ===\n")
-print(vote_by_key)
+cat("=== Optimal SWM by SCALE FAMILY (significant combinations) ===\n")
+print(family_dist)
 
 r2_by_swm <- swm_mem_summary |>
   dplyr::filter(overall_significant) |>
   dplyr::group_by(best_swm) |>
-  dplyr::summarise(
-    n       = n(),
-    r2_mean = round(mean(best_r2_adj), 3),
-    r2_med  = round(median(best_r2_adj), 3),
-    r2_max  = round(max(best_r2_adj), 3),
-    .groups = "drop"
-  ) |>
+  dplyr::summarise(n = dplyr::n(),
+                   r2_mean = round(mean(best_r2_adj), 3),
+                   r2_max  = round(max(best_r2_adj), 3),
+                   .groups = "drop") |>
   dplyr::arrange(dplyr::desc(r2_mean))
 
-cat("\n=== Mean adjusted R² by matrix ===\n")
+cat("\n=== Adjusted R² by SWM (descriptive) ===\n")
 print(r2_by_swm)
 
-# Recommendation by ADJUSTED R² (spatial structure captured), NOT by count-vote.
-# The count-vote rewards a matrix that is marginally best in many weakly-
-# structured combinations over one that is strongly best in a few; ranking by
-# adjusted R² surfaces the SWM that actually captures the most structure.
-# r2_by_swm is already sorted by descending mean adjusted R².
-best_overall <- if (nrow(r2_by_swm) > 0) r2_by_swm$best_swm[1] else NA_character_
-cat("\n→ Matrix recommended by highest adjusted R²:", best_overall,
-    sprintf("(R2adj = %.3f)\n", if (nrow(r2_by_swm) > 0) r2_by_swm$r2_mean[1] else NA_real_))
-cat("  (count-vote winner shown above is a separate, less robust summary.)\n")
-cat("  To use it: MATRIX_NAME <-", shQuote(best_overall),
-    "then rerun from the MATRIX CONFIGURATION.\n")
+cat("\n[i]  No universal matrix imposed: each combination keeps its OWN optimal\n")
+cat("     SWM (Bauman 2018). See the per-combination table (CSV + Word).\n")
+
+# ----------------------------------------------------------------------------
+# Per-combination SWM comparison figures: one figure per species x site, the
+# adjusted R2 of every candidate SWM faceted by trait (180 mm wide).
+# ----------------------------------------------------------------------------
+swm_scores_df <- extract_swm_scores(swm_selection)
+write.csv(swm_scores_df,
+          here(paths$mem_selection, "swm_scores_by_combination.csv"),
+          row.names = FALSE)
+plot_swm_scores_by_combination(
+  swm_scores_df,
+  export_dir = file.path(paths$mem_selection, "by_combination"),
+  width_mm   = 180
+)
 
 # ----------------------------------------------------------------------------
 # Comparative visualization of connectivity (all matrices)
@@ -689,6 +629,22 @@ write.csv(
 )
 
 cat("[OK] Clean Getis-Ord CSVs exported to", paths$getis, "\n")
+
+# ----------------------------------------------------------------------------
+# OPTIONAL — SUPPLEMENTARY FWER (Sidak) table for the Gi* p-values.
+# OFF by default: this is NOT part of the maps nor of the reported analysis; it
+# only quantifies, for the record, how the local Gi* p-values behave under a
+# family-wise correction (Ord & Getis 1995, §6). To generate it, set TRUE.
+# ----------------------------------------------------------------------------
+EXPORT_GETIS_FWER <- FALSE
+if (EXPORT_GETIS_FWER) {
+  export_getis_fwer_supp(
+    getis_df   = getis_df,
+    export_dir = paths$getis,
+    alpha      = 0.05,
+    matrix_lab = GETIS_MATRIX
+  )
+}
 
 
 # ============================================================================
@@ -877,6 +833,22 @@ plot_r2_decomposition(
   species_pal           = species_pal,
   export_dir            = paths$r2_decomposition,
   dpi                   = 300
+)
+
+# ----------------------------------------------------------------------------
+# Word tables (.docx) — results of interest: SWM/MEM selection (Bauman),
+# Getis-Ord clustering, spatial GLS distance effect.
+# ----------------------------------------------------------------------------
+# Notable rows across ALL combinations: Table 1 = significant SWM/MEM structure,
+# Table 2 = >= 1 Getis cluster, Table 3 = significant distance effect (raw p).
+# (Set focus = list(species=..., site=...) to restrict all tables to one
+# combination regardless of significance.)
+export_spatial_word_tables(
+  swm_mem_summary = swm_mem_summary,
+  getis_summary   = getis_summary_tab,
+  gls_summary     = gls_summary,
+  export_dir      = paths$export,
+  alpha           = 0.05
 )
 
 cat("\n[OK] Full pipeline complete.\n")
