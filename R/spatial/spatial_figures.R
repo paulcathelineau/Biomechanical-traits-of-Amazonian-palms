@@ -1263,9 +1263,9 @@ plot_all_getis_maps_gistar_only <- function(getis_df,
                             if (resp %in% names(resp_labels)) resp_labels[[resp]] else resp),
           # Subtitle notes the standardisation
           subtitle = paste0(
-            "GLS spatial | trait ~ distance_rd + ont | ",
+            "Spatial linear model (correlated residuals) | trait ~ distance_rd + ont | ",
             "All variables are within-species x site z-scores\n",
-            "Line = GLS prediction at ont fixed to its median"
+            "Line = model prediction at ont fixed to its median"
           ),
           theme = ggplot2::theme(
             plot.title    = ggplot2::element_text(face = "bold", size = 13),
@@ -1392,7 +1392,7 @@ plot_gls_spatial <- function(gls_results,
       ggplot2::labs(
         title    = resp_lab,
         subtitle = paste0(
-          "β_distance_rd (GLS, controlled for ontogeny) | 95% analytical CI\n",
+          "β_distance_rd (spatial linear model, controlled for ontogeny) | 95% analytical CI\n",
           "★ = signif. after Holm correction  |  ! = residual SAC  |  ~R² = approximate decomposition"
         ),
         x = "β distance to centre (standardised z-score)",
@@ -1484,7 +1484,7 @@ plot_gls_spatial <- function(gls_results,
     ) +
     ggplot2::scale_size_continuous(name = "|Moran's I|", range = c(2, 9)) +
     ggplot2::labs(
-      title    = "B — Moran's I on normalised GLS residuals",
+      title    = "B — Moran's I on normalised model residuals",
       subtitle = paste0("Red = significant residual SAC (p < ", alpha, ")"),
       x = NULL, y = NULL
     ) +
@@ -1497,7 +1497,7 @@ plot_gls_spatial <- function(gls_results,
   
   p_diag <- p_cor / p_moran +
     patchwork::plot_annotation(
-      title = "Spatial GLS model diagnostics",
+      title = "Spatial linear model diagnostics",
       theme = ggplot2::theme(
         plot.title = ggplot2::element_text(face = "bold", size = 13)
       )
@@ -2430,7 +2430,7 @@ export_spatial_word_tables <- function(swm_mem_summary, getis_summary, gls_summa
 
   ft1 <- ft(t1, "Table 1. SWM/MEM selection per species x site x trait (Bauman 2018): optimal spatial weighting matrix, scale family and adjusted R2. Significant combinations only.")
   ft2 <- ft(t2, "Table 2. Getis-Ord Gi* local clustering (min_conn1, inverse distance): number of hotspot / coldspot individuals (|Z| > 1.96, 999 permutations). Combinations with at least one significant cluster.")
-  ft3 <- ft(t3, "Table 3. Spatial GLS: distance-to-centre effect on mechanical traits (beta, SE, raw GLS p-value). Significant effects only (raw p < 0.05); resid. SAC = residual spatial autocorrelation (Moran on GLS residuals).")
+  ft3 <- ft(t3, "Table 3. Distance-to-centre effect on mechanical traits from a linear model with spatially correlated residuals (beta, SE, raw Wald p-value). Significant effects only (raw p < 0.05); resid. SAC = residual spatial autocorrelation (Moran on the model residuals).")
 
   add_tbl <- function(doc, title, ftx) {
     doc <- officer::body_add_par(doc, title, style = "heading 2")
@@ -2443,7 +2443,7 @@ export_spatial_word_tables <- function(swm_mem_summary, getis_summary, gls_summa
   doc <- officer::read_docx()
   doc <- add_tbl(doc, "Table 1. SWM/MEM selection per combination (Bauman 2018)", ft1)
   doc <- add_tbl(doc, "Table 2. Getis-Ord local clustering",                      ft2)
-  doc <- add_tbl(doc, "Table 3. Spatial GLS distance-to-centre effect",           ft3)
+  doc <- add_tbl(doc, "Table 3. Distance-to-centre effect (spatial linear model)", ft3)
 
   target <- file.path(export_dir, "SPATIAL_TABLES_WORD.docx")
   print(doc, target = target)

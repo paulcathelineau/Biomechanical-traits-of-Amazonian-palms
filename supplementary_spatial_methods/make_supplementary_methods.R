@@ -1,8 +1,7 @@
 # ============================================================================
 # make_supplementary_methods.R  —  launcher
 # Renders Supplementary_Methods_Spatial_Pipeline.Rmd to Word with NATIVE,
-# NUMBERED math equations (OMML / Cambria Math) via bookdown + pandoc, and
-# (re)builds the pipeline figure inside the Rmd.
+# NUMBERED math equations (OMML / Cambria Math) via bookdown + pandoc.
 #   source("supplementary_spatial_methods/make_supplementary_methods.R")
 # ============================================================================
 

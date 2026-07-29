@@ -65,7 +65,7 @@ Analysis_main_QII/
 │   │
 │   └── spatial/
 │       ├── prep_data_spatial.R
-│       ├── spatial_model.R              # SWM builders, Getis-Ord, SWM/MEM selection, LMM, GLS
+│       ├── spatial_model.R              # SWM builders, Getis-Ord, SWM/MEM selection, LMM, spatial models
 │       ├── spatial_figures.R            # maps, connectivity, result figures, Word tables
 │       ├── test_getis_sensitivity.R     # Getis-Ord SWM sensitivity (diagnostic, not sourced by main)
 │       └── make_getis_sensitivity_supp.R # standalone: regenerates the Getis supplementary tables
@@ -130,7 +130,8 @@ figures); the spatial analysis adds a dedicated spatial-structure stage.
 - Linear mixed-effects models (LMMs) with an individual-level random intercept.
 - **Interspecific**: `trait ~ species + (1|individual)`.
 - **Intraspecific**: `trait ~ site (+ ontogeny) + (1|individual)`.
-- **Spatial**: distance-to-centre LMMs and per-species × site spatial GLS.
+- **Spatial**: distance-to-centre LMMs and per-species × site linear models
+  with spatially correlated residuals (fitted by REML; `nlme::gls`).
 
 ### 3. Model selection & inference
 - Likelihood-ratio tests and AICc model comparison; Akaike weights.
@@ -157,9 +158,10 @@ figures); the spatial analysis adds a dedicated spatial-structure stage.
 - Moran test on model **residuals** to validate each spatial model.
 
 ### 5. Visualisation and tables
-- Hotspot maps, connectivity graphs, GLS/LMM figures, and publication-ready
-  Word tables (`SPATIAL_TABLES_WORD.docx`: SWM/MEM selection, Getis-Ord
-  clustering, spatial GLS).
+- Hotspot maps, connectivity graphs, distance-gradient and LMM figures, and
+  publication-ready Word tables (`SPATIAL_TABLES_WORD.docx`: SWM/MEM selection,
+  Getis-Ord clustering, and the spatial distance-to-centre model — a linear
+  model with spatially correlated residuals, not a GLS in the strict sense).
 
 ## Usage
 
