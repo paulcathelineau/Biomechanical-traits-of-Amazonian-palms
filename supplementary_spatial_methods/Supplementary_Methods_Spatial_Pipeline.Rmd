@@ -1,0 +1,168 @@
+---
+title: "Supplementary Methods — Spatial analysis pipeline"
+output:
+  bookdown::word_document2:
+    number_sections: false
+    fig_caption: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+suppressPackageStartupMessages({ library(flextable); library(officer) })
+```
+
+This supplement details the spatial-analysis pipeline, from projected palm coordinates to the characterisation of spatial structure (SWM/MEM), the local hot-spot analysis (Getis–Ord) and the focused test of the ring-ditch effect. All steps were run independently for each species × site × mechanical-trait combination.
+
+**Overview**
+
+All analyses start from the same matrix of pairwise Euclidean distances between individuals (S1), but they address **three complementary questions and are otherwise independent** — in particular, the spatial weighting matrix selected by the MEM step (S3) is *not* re-used by the two analyses that follow.
+
+- *Is a trait spatially structured, and how much?* From the distance matrix, several candidate spatial weighting matrices (SWMs) are defined (S2) and compared with the Moran eigenvector map (MEM) method, retaining per combination the one that best describes the spatial structure (S3). This step quantifies the **existence and amount** of spatial structure and replaces a global Moran's *I* test; it is a stand-alone characterisation.
+- *Where are the clusters?* Local hot- and cold-spots are mapped with the Getis–Ord statistics (S4), using a bounded matrix fixed *a priori* at the enclosure scale (see S4) — an **exploratory** local mapping.
+- *Is there a ring-ditch effect?* A **focused (confirmatory) test of the distance-to-ring-ditch effect** (S5) fits a linear model with spatially correlated residuals; it is the confirmatory counterpart to the exploratory Getis–Ord mapping.
+
+Section S6 lists the software and reproducibility details, and the methodological references are given at the end.
+
+**S1. Spatial coordinates and pairwise distances**
+
+Palm coordinates were projected to a two-dimensional metric system. The pairwise Euclidean distance matrix **D** is the common basis of all candidate SWMs,
+
+\begin{equation}
+d_{ij} = \sqrt{(x_i - x_j)^2 + (y_i - y_j)^2}. (\#eq:dist)
+\end{equation}
+
+> **Key concept — Euclidean distance.** The straight-line distance between two palms in the projected plane; it sets proximity but not which palms are neighbours.
+
+**S2. Candidate spatial weighting matrices**
+
+Seven candidate SWMs (Table S1) represent alternative hypotheses on the range, decay and connectivity of spatial dependence. Inverse-distance weighting gives every palm a weight decaying with distance,
+
+\begin{equation}
+w_{ij} = \frac{1}{d_{ij}}. (\#eq:idw)
+\end{equation}
+
+The same weight was restricted to a bounded neighbourhood, either by a data-driven threshold $d_{\max}$ (the largest first-nearest-neighbour distance, ensuring full connectivity),
+
+\begin{equation}
+w_{ij} = \begin{cases} 1/d_{ij} & d_{ij} \le d_{\max}\\ 0 & d_{ij} > d_{\max}\end{cases} (\#eq:thr)
+\end{equation}
+
+or by the ring-ditch equivalent-area radius $r = \sqrt{A/\pi}$ ($A$ = enclosure area),
+
+\begin{equation}
+w_{ij} = \begin{cases} 1/d_{ij} & d_{ij} \le r\\ 0 & d_{ij} > r\end{cases}. (\#eq:topo)
+\end{equation}
+
+Three parameter-free planar graphs defined neighbours from the point configuration alone, with $E(G)$ the edge set of the Delaunay triangulation and its Gabriel and relative-neighbour subgraphs,
+
+\begin{equation}
+w_{ij} = \begin{cases} 1/d_{ij} & \{i,j\} \in E(G)\\ 0 & \text{otherwise}\end{cases}, \qquad G \in \{\text{Delaunay, Gabriel, RNG}\}. (\#eq:graph)
+\end{equation}
+
+Finally, a complete-graph negative-exponential decay with range $\tau$ (the mean first-nearest-neighbour distance),
+
+\begin{equation}
+w_{ij} = \exp\!\left(-\frac{d_{ij}}{\tau}\right). (\#eq:exp)
+\end{equation}
+
+In every scheme the **diagonal was fixed to zero** ($w_{ii} = 0$, no self-weight), **before** any row-standardisation: the undefined term $1/d_{ii}$ (since $d_{ii}=0$) is therefore never evaluated, and each row is standardised over its off-diagonal weights only. Row-standardisation rescales the weights of each focal palm to sum to one,
+
+\begin{equation}
+w_{ij}^{*} = \frac{w_{ij}}{\sum_{k \ne i} w_{ik}}. (\#eq:rowstd)
+\end{equation}
+
+*Table S1. Candidate spatial weighting matrices (edge weights defined by the equations above; $w_{ii}=0$ in all cases).*
+
+```{r tabS1}
+tab <- data.frame(
+  `Candidate matrix` = c("Inverse-distance","Minimum-connected distance-threshold",
+    "Enclosure-radius topographic band","Delaunay graph","Gabriel graph",
+    "Relative-neighbour graph","Negative-exponential (auto) decay"),
+  `Weight` = c("Eq. (2)","Eq. (3)","Eq. (4)","Eq. (5)","Eq. (5)","Eq. (5)","Eq. (6)"),
+  Neighbourhood = c("Complete graph (all palms)","Bounded: within d_max (largest 1st-NN)",
+    "Bounded: within r = sqrt(A/pi)","Delaunay triangulation adjacency",
+    "Gabriel subgraph of Delaunay","Relative-neighbour subgraph","Complete graph, distance-decay"),
+  check.names = FALSE)
+ft <- flextable(tab)
+ft <- font(ft, fontname="Calibri", part="all"); ft <- fontsize(ft, size=9, part="all")
+ft <- bold(ft, part="header"); ft <- bold(ft, j=1, part="body")
+ft <- border_remove(ft)
+ft <- hline_top(ft, part="header", border=fp_border(width=1.2))
+ft <- hline_bottom(ft, part="header", border=fp_border(width=1.2))
+ft <- hline_bottom(ft, part="body", border=fp_border(width=1.2))
+ft <- autofit(ft)
+ft
+```
+
+> **Key concept — Spatial weighting matrix.** Turns pairwise distances into a neighbourhood structure; the weight $w_{ij}$ sets how much palm $j$ counts when palm $i$ is the focal observation.
+
+**S3. MEM-based selection of the SWM**
+
+For each combination, positive Moran eigenvector maps (MEMs) were generated per candidate SWM. A global permutation test compared the observed $R^2$ with $N = 999$ permutations of the response,
+
+\begin{equation}
+p_{\text{global}} = \frac{1 + \#\{\, R^2_{\text{perm}} \ge R^2_{\text{obs}} \,\}}{1 + N}. (\#eq:pglobal)
+\end{equation}
+
+Family-wise error across the $k = 7$ candidates was controlled by a Šidák correction,
+
+\begin{equation}
+\alpha_{\text{Šidák}} = 1 - (1 - \alpha)^{1/k}. (\#eq:sidak)
+\end{equation}
+
+Significant matrices were refined by forward selection of MEMs; the SWM with the highest adjusted $R^2$ described the spatial structure of that combination. Because MEM eigenvalues equal Moran's $I$ coefficients, this per-combination characterisation replaces a separate global Moran's $I$ test.
+
+> **Key concept — Moran eigenvector maps.** Orthogonal spatial predictors derived from the SWM that represent spatial structure as regression variables; their eigenvalues equal Moran's $I$ coefficients.
+
+**S4. Getis–Ord hotspot and coldspot analysis**
+
+Local hot- and cold-spots were mapped with the Getis–Ord $G_i$ / $G_i^{*}$ statistics. Unlike the MEM step (S3), which selects a SWM per combination, the Getis analysis uses a **single weighting matrix fixed *a priori* for all combinations**: a *binary* distance band connecting palms within the ring-ditch enclosure radius $r = \sqrt{A/\pi}$, following the original Getis and Ord (1992) formulation,
+
+\begin{equation}
+w_{ij} = \begin{cases} 1 & 0 < d_{ij} \le r\\ 0 & \text{otherwise.}\end{cases} (\#eq:getisband)
+\end{equation}
+
+Three reasons motivate this fixed, *a-priori* matrix rather than the MEM-selected SWM. **(i) Locality** — $G_i^{*}$ is a *local* statistic and requires a *bounded* neighbourhood; several MEM-selected SWMs are complete-graph, distance-decay matrices (Eqs \@ref(eq:idw), \@ref(eq:exp)) for which every palm is a neighbour of every other, and using them in $G_i^{*}$ would make the statistic effectively global and dilute local detection. **(ii) Hypothesis-driven scale** — the neighbourhood radius is set by the hypothesis (a perturbation at the scale of the ring-ditch enclosure), not by the data: this is a *focused* test (Besag & Newell 1991), whereas the MEM selection optimises overall $R^2$, a different objective. **(iii) Comparability** — a single fixed matrix gives the *same* hotspot definition for every species × site × trait combination, which a per-combination SWM would not. Robustness to this choice was checked with a sensitivity analysis over bounded distance-based matrices. The standardised $G_i^{*}$ is
+
+\begin{equation}
+G_i^{*} = \frac{\sum_{j} w_{ij}\,x_j - \bar{x}\sum_{j} w_{ij}}{s\,\sqrt{\dfrac{n\sum_{j} w_{ij}^2 - \left(\sum_{j} w_{ij}\right)^2}{n-1}}}. (\#eq:gistar)
+\end{equation}
+
+$G_i$ excludes the focal palm, $G_i^{*}$ includes it. Individuals were classified by two-sided $|Z|$ thresholds (1.96, 2.58, 3.29) and validated with 999 conditional permutations.
+
+> **Key concept — Getis–Ord statistics.** Local statistics that detect concentrations of high or low values (hot- and cold-spots), rather than similarity relative to the global mean.
+
+**S5. Linear model with spatially correlated residuals**
+
+Independently of S1–S3, the distance matrix was also used to test the distance-to-ring-ditch effect while controlling for ontogeny, with a **spatially structured residual correlation**,
+
+\begin{equation}
+y_i = \beta_0 + \beta_D D_i + \beta_O O_i + \varepsilon_i, \qquad \boldsymbol{\varepsilon} \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma}), (\#eq:gls)
+\end{equation}
+
+where $y_i$ is the (individual-level) mean trait, $D_i$ the standardised distance to the ring-ditch centre and $O_i$ the standardised ontogenetic proxy. The residual covariance was parameterised from the pairwise distances,
+
+\begin{equation}
+\Sigma_{ij} = \sigma^2\, C(d_{ij};\, \theta), (\#eq:cov)
+\end{equation}
+
+where $C$ is a spatial correlation function (exponential, Gaussian or spherical) and $\theta$ its **range (autocorrelation) parameter**, together with a nugget. An independence model was also considered, and the structures were compared by AIC. Because the range $\theta$ and the nugget are **estimated from the data** (by restricted maximum likelihood, REML), this is a linear model with spatially correlated residuals — *not* a generalized least-squares fit in the strict (known-covariance) sense — and it is handled with the same likelihood machinery as mixed models. The distance effect was assessed from the Wald $t$-test on $\beta_D$, with a permutation test as robustness, and a Moran's $I$ test on the residuals validated each model.
+
+> **Key concept — Spatially correlated residuals.** A linear model that lets the residuals of nearby individuals covary as a function of distance; the correlation range $\theta$ and the nugget are estimated jointly with the regression coefficients by REML.
+
+**S6. Software and reproducibility**
+
+Analyses used R with **spdep** (spatial weights, Getis–Ord and graph-based neighbourhoods), **adespatial** (MEM generation and forward selection) and **nlme** (linear models with spatially correlated residuals, via `gls()`). Unless stated otherwise, permutation procedures used 999 permutations; for the Getis–Ord calculations, missing values were replaced by the within-combination mean.
+
+**References**
+
+- Getis, A. & Ord, J.K. (1992). The analysis of spatial association by use of distance statistics. *Geographical Analysis*, 24, 189–206.
+- Ord, J.K. & Getis, A. (1995). Local spatial autocorrelation statistics: distributional issues and an application. *Geographical Analysis*, 27, 286–306.
+- Besag, J. & Newell, J. (1991). The detection of clusters in rare diseases. *Journal of the Royal Statistical Society: Series A*, 154, 143–155.
+- Dray, S., Legendre, P. & Peres-Neto, P.R. (2006). Spatial modelling: a comprehensive framework for principal coordinate analysis of neighbour matrices (PCNM). *Ecological Modelling*, 196, 483–493.
+- Bauman, D., Drouet, T., Fortin, M.-J. & Dray, S. (2018). Optimizing the choice of a spatial weighting matrix in eigenvector-based methods. *Ecology*, 99, 2159–2166.
+- Blanchet, F.G., Legendre, P. & Borcard, D. (2008). Forward selection of explanatory variables. *Ecology*, 89, 2623–2632.
+- Legendre, P. & Legendre, L. (2012). *Numerical Ecology*, 3rd edn. Elsevier, Amsterdam.
+- Bivand, R.S. & Wong, D.W.S. (2018). Comparing implementations of global and local indicators of spatial association. *TEST*, 27, 716–748.
+- Pinheiro, J.C. & Bates, D.M. (2000). *Mixed-Effects Models in S and S-PLUS*. Springer, New York.
+- Cliff, A.D. & Ord, J.K. (1981). *Spatial Processes: Models and Applications*. Pion, London.

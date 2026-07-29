@@ -634,6 +634,18 @@ run_swm_selection_bauman <- function(df,
       ]
       if (length(significant_swms) == 0) {
         cat(sprintf("[!]  No significant SWM: %s | %s\n", key, resp))
+        # Still store the combination (with the global tests of every candidate
+        # SWM) so that ALL traits appear in the per-combination score figures,
+        # not only those with a significant structure. best_swm = NA, all rows
+        # flagged non-significant downstream.
+        out_key <- paste(key, resp, sep = "_")
+        results[[out_key]] <- list(
+          species = sp, site = st, response = resp,
+          best_swm = NA_character_, best_r2 = NA_real_,
+          k_tested = k, alpha_sidak = alpha_sidak,
+          all_scores   = data.frame(),
+          global_tests = global_results
+        )
         next
       }
       

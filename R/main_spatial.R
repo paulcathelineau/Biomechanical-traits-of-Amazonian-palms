@@ -403,10 +403,10 @@ swm_candidates <- setNames(
 # ║  Bounded and small-m (n >> m), so the local-statistic assumptions (norma- ║
 # ║  lity, tractable correlation structure; Ord & Getis 1995 §3, §5-6) hold.  ║
 # ║  Uniform weights match a BROAD enclosure-scale anomaly (vs 1/d = topo,    ║
-# ║  which sharpens a point-cluster). Justified by a sensitivity analysis     ║
-# ║  over the bounded distance-based set (topo_binary / topo / min_conn1/2).  ║
-# ║  It is built DIRECTLY below (decoupled from swm_candidates) so that it is  ║
-# ║  NOT added to the Bauman MEM candidate set (which would tighten Sidak).   ║
+# ║  which sharpens a point-cluster). Robustness shown by a sensitivity        ║
+# ║  analysis across the local -> unbounded set (topo_binary / topo /          ║
+# ║  min_conn1 / inv_dist1). Built DIRECTLY below (decoupled from swm_candi-    ║
+# ║  dates) so it is NOT in the MEM candidate set (which would tighten Sidak). ║
 # ║  Possible values: "topo_binary", "topo", "min_conn1", "min_conn2",       ║
 # ║    "inv_dist1", "expdecay_auto", "delaunay", "gabriel", "relative"       ║
 # ║  (Getis should stay on a bounded/local one for the MC hypothesis.)        ║
@@ -414,8 +414,9 @@ swm_candidates <- setNames(
 
 GETIS_MATRIX <- "topo_binary"   # Getis & Ord (1992): binary enclosure-radius band
 
-# Built directly (any GETIS_MATRIX value works via build_swm), independent of
-# the swm_candidates list used by the MEM/Bauman selection.
+# Built directly here (any GETIS_MATRIX value works via build_swm), decoupled
+# from the swm_candidates list used by the MEM/Bauman selection (so it is not
+# added to the candidate pool, which would tighten the Sidak correction).
 GETIS_SWM <- build_swm(GETIS_MATRIX,
                        dist_by_site       = dist_by_species_site,
                        coords_by_site     = coords_by_species_site,
