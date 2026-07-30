@@ -60,6 +60,7 @@ library(car)
 library(sjPlot)
 library(dplyr)
 library(lmerTest)
+library(nlme)
 library(emmeans)
 library(multcomp)
 library(multcompView)
@@ -186,34 +187,105 @@ lmm_specs <- list(
   )
 )
 
-# Fit null and full models by ML, run the LRT, then refit the full model by REML.
+# For each trait (nlme::lme so that a species-specific residual variance can be
+# fitted), a single AIC-based model selection with ALL candidates fitted by ML
+# (their likelihoods are then directly comparable; Burnham & Anderson 2002 —
+# same AIC-based logic as the intraspecific analysis):
+#     null (homo)   : resp ~ 1        , (1|base_id)
+#     species (homo): resp ~ species  , (1|base_id)
+#     species (het) : resp ~ species  , (1|base_id) + varIdent(~1|species)
+# The AIC ranking answers both questions at once: species vs null (is there a
+# species effect?) and het vs homo (is the residual variance species-specific?).
+# The species effect is also reported as an ML LRT under the retained variance
+# structure, and the retained model is refitted by REML for unbiased estimates.
+# NOTE: base_id is a globally unique palm id, so (1|base_id) already nests the
+#   individual within species (implicit nesting); only the variance axis is
+#   addressed here (varIdent).
 fit_species_lmm <- function(spec) {
-  f_null <- as.formula(paste(spec$response, "~ 1 + (1 | base_id)"))
-  f_full <- as.formula(paste(spec$response, "~ species + (1 | base_id)"))
+  d <- spec$data
+  d <- d[stats::complete.cases(d[, c(spec$response, "species", "base_id")]), , drop = FALSE]
+  d$species <- droplevels(as.factor(d$species))
+  d$base_id <- as.factor(d$base_id)
 
-  m_null <- lmer(f_null, data = spec$data, REML = FALSE)
-  m_full <- lmer(f_full, data = spec$data, REML = FALSE)
-  lrt    <- anova(m_null, m_full)
+  f_full <- stats::as.formula(paste(spec$response, "~ species"))
+  f_null <- stats::as.formula(paste(spec$response, "~ 1"))
+  ctrl   <- nlme::lmeControl(opt = "optim", maxIter = 200, msMaxIter = 200)
 
-  cat("\n[", spec$label, "] LRT — null vs Species:\n", sep = "")
-  print(lrt)
+  fit <- function(f, wts, method)
+    nlme::lme(fixed = f, random = ~ 1 | base_id, weights = wts,
+              data = d, method = method, control = ctrl)
 
-  list(model_reml = update(m_full, REML = TRUE), lrt = lrt)
+  vi <- nlme::varIdent(form = ~ 1 | species)
+
+  # --- candidate models (ALL by ML -> comparable AIC) ------------------------
+  m_null <- fit(f_null, NULL, "ML")
+  m_homo <- fit(f_full, NULL, "ML")
+  m_het  <- fit(f_full, vi,   "ML")
+
+  aic_table <- data.frame(
+    candidate = c("null (homo)", "species (homo)", "species (het/varIdent)"),
+    npar      = c(attr(logLik(m_null), "df"),
+                  attr(logLik(m_homo), "df"),
+                  attr(logLik(m_het),  "df")),
+    logLik    = c(as.numeric(logLik(m_null)),
+                  as.numeric(logLik(m_homo)),
+                  as.numeric(logLik(m_het))),
+    AIC       = c(AIC(m_null), AIC(m_homo), AIC(m_het)),
+    row.names = NULL
+  )
+  aic_table$dAIC <- aic_table$AIC - min(aic_table$AIC)
+
+  # --- retained residual-variance structure (AIC: het vs homo) ---------------
+  het_retained  <- AIC(m_het) < AIC(m_homo)
+  var_structure <- if (het_retained) "heteroscedastic" else "homoscedastic"
+  wts           <- if (het_retained) vi else NULL
+
+  # --- species effect: ML LRT under the retained variance structure ----------
+  if (het_retained) {
+    m_null_ret <- fit(f_null, vi, "ML")
+    m_full_ret <- m_het
+  } else {
+    m_null_ret <- m_null
+    m_full_ret <- m_homo
+  }
+  sp_cmp <- anova(m_null_ret, m_full_ret)
+  lrt <- list(chi2 = sp_cmp[["L.Ratio"]][2],
+              df   = sp_cmp[["df"]][2] - sp_cmp[["df"]][1],
+              p    = sp_cmp[["p-value"]][2])
+
+  # --- final model: retained structure, refitted by REML ---------------------
+  m_final <- fit(f_full, wts, "REML")
+
+  cat("\n[", spec$label, "] variance structure retained: ", var_structure, "\n", sep = "")
+  print(aic_table)
+  cat("[", spec$label, "] species LRT (ML, retained structure): chi2 = ",
+      round(lrt$chi2, 2), ", df = ", lrt$df, ", p = ", signif(lrt$p, 3), "\n", sep = "")
+
+  list(model_reml = m_final, lrt = lrt,
+       var_structure = var_structure, aic_table = aic_table)
 }
 
 fits <- lapply(lmm_specs, fit_species_lmm)
 
-# Final models fitted by REML, keyed by trait
+# Final models (REML, retained variance structure), keyed by trait
 mods <- lapply(fits, `[[`, "model_reml")
 
-# LRT summary table (no value entered by hand)
+# Retained variance structure per trait
+var_structure_tbl <- purrr::imap_dfr(fits, function(f, key) {
+  tibble::tibble(key = key, Trait = lmm_specs[[key]]$label,
+                 variance_structure = f$var_structure)
+})
+cat("\n=== Retained residual-variance structure per trait ===\n")
+print(as.data.frame(var_structure_tbl))
+
+# LRT summary table (species effect under the retained variance structure)
 lrt_summary <- purrr::imap_dfr(fits, function(f, key) {
   tibble::tibble(
     key     = key,
     Trait   = lmm_specs[[key]]$label,
-    chi2    = f$lrt$Chisq[2],
-    df      = f$lrt$Df[2],
-    p_value = f$lrt$`Pr(>Chisq)`[2]
+    chi2    = f$lrt$chi2,
+    df      = f$lrt$df,
+    p_value = f$lrt$p
   )
 }) %>%
   dplyr::mutate(
@@ -237,13 +309,10 @@ lapply(names(mods), function(nm) {
   print(summary(mods[[nm]]))
 })
 
-sjPlot::tab_model(
-  mods$Density,
-  mods$maximum_strain,
-  mods$Young_modulus,
-  mods$UTS,
-  mods$Specific_modulus
-)
+# NB: sjPlot::tab_model does not support nlme::lme with a varIdent structure;
+# the REML summaries printed above already report the fixed effects and the
+# variance components (including the per-species residual SDs when the
+# heteroscedastic structure was retained).
 
 # PART 4 — Post-hoc + figures ------------------------------------------------
 # Derive Tukey compact-letter groupings per trait, then draw the stacked
@@ -619,17 +688,20 @@ r2_tbl <- purrr::imap_dfr(mods, function(mod, nm) {
   )
 })
 
-# ICC computed directly from the variance components of the REML models
+# ICC from the REML models (nlme::lme). VarCorr gives the random-intercept
+# variance; sigma()^2 is the residual variance (of the varIdent reference
+# species when the heteroscedastic structure is retained, so the ICC is then an
+# approximation reported at that reference level).
 icc_tbl <- purrr::imap_dfr(mods, function(mod, nm) {
-  vc <- as.data.frame(lme4::VarCorr(mod))
-  var_ind <- sum(vc$vcov[vc$grp != "Residual"], na.rm = TRUE)
-  var_res <- sum(vc$vcov[vc$grp == "Residual"], na.rm = TRUE)
-  denom   <- var_ind + var_res
+  icc <- tryCatch({
+    vc    <- nlme::VarCorr(mod)
+    v_ind <- as.numeric(vc[rownames(vc) == "(Intercept)", "Variance"])
+    v_res <- sigma(mod)^2
+    denom <- v_ind + v_res
+    if (length(v_ind) && is.finite(denom) && denom > 0) v_ind / denom else NA_real_
+  }, error = function(e) NA_real_)
 
-  tibble::tibble(
-    key = nm,
-    ICC = if (is.finite(denom) && denom > 0) var_ind / denom else NA_real_
-  )
+  tibble::tibble(key = nm, ICC = icc)
 })
 
 # Final table: no chi2, df or p value entered by hand
@@ -662,7 +734,9 @@ ft2 <- flextable(lmm_summary) %>%
       "LRT χ², degrees of freedom and p-values were obtained from ",
       "likelihood-ratio tests comparing the full model with a null model ",
       "including only the random intercept; both models were fitted by ",
-      "maximum likelihood. ",
+      "maximum likelihood. The residual-variance structure (homoscedastic vs ",
+      "species-specific, varIdent) was selected per trait by AIC, and the ",
+      "species effect was tested under the retained structure. ",
       "R²m = marginal R² (fixed effects only); ",
       "R²c = conditional R² (fixed and random effects); ",
       "ICC = intraclass correlation coefficient calculated from the ",
