@@ -235,6 +235,15 @@ fit_species_lmm <- function(spec) {
   )
   aic_table$dAIC <- aic_table$AIC - min(aic_table$AIC)
 
+  # --- LRT for the residual-variance structure -------------------------------
+  #     m_homo and m_het share the SAME fixed effects (species) and differ only
+  #     by the varIdent term, so this LRT is valid; it provides a p-value for the
+  #     significance of residual-variance heterogeneity among species.
+  var_cmp <- anova(m_homo, m_het)
+  var_lrt <- list(chi2 = var_cmp[["L.Ratio"]][2],
+                  df   = var_cmp[["df"]][2] - var_cmp[["df"]][1],
+                  p    = var_cmp[["p-value"]][2])
+
   # --- retained residual-variance structure (AIC: het vs homo) ---------------
   het_retained  <- AIC(m_het) < AIC(m_homo)
   var_structure <- if (het_retained) "heteroscedastic" else "homoscedastic"
@@ -258,10 +267,12 @@ fit_species_lmm <- function(spec) {
 
   cat("\n[", spec$label, "] variance structure retained: ", var_structure, "\n", sep = "")
   print(aic_table)
+  cat("[", spec$label, "] variance LRT (homo vs het): chi2 = ",
+      round(var_lrt$chi2, 2), ", df = ", var_lrt$df, ", p = ", signif(var_lrt$p, 3), "\n", sep = "")
   cat("[", spec$label, "] species LRT (ML, retained structure): chi2 = ",
       round(lrt$chi2, 2), ", df = ", lrt$df, ", p = ", signif(lrt$p, 3), "\n", sep = "")
 
-  list(model_reml = m_final, lrt = lrt,
+  list(model_reml = m_final, lrt = lrt, var_lrt = var_lrt,
        var_structure = var_structure, aic_table = aic_table)
 }
 
@@ -270,12 +281,15 @@ fits <- lapply(lmm_specs, fit_species_lmm)
 # Final models (REML, retained variance structure), keyed by trait
 mods <- lapply(fits, `[[`, "model_reml")
 
-# Retained variance structure per trait
+# Retained variance structure per trait + LRT for residual-variance heterogeneity
 var_structure_tbl <- purrr::imap_dfr(fits, function(f, key) {
   tibble::tibble(key = key, Trait = lmm_specs[[key]]$label,
-                 variance_structure = f$var_structure)
+                 variance_structure = f$var_structure,
+                 var_LRT_chi2 = f$var_lrt$chi2,
+                 var_LRT_df   = f$var_lrt$df,
+                 var_LRT_p    = f$var_lrt$p)
 })
-cat("\n=== Retained residual-variance structure per trait ===\n")
+cat("\n=== Retained residual-variance structure + variance LRT per trait ===\n")
 print(as.data.frame(var_structure_tbl))
 
 # LRT summary table (species effect under the retained variance structure)
@@ -688,32 +702,17 @@ r2_tbl <- purrr::imap_dfr(mods, function(mod, nm) {
   )
 })
 
-# ICC from the REML models (nlme::lme). VarCorr gives the random-intercept
-# variance; sigma()^2 is the residual variance (of the varIdent reference
-# species when the heteroscedastic structure is retained, so the ICC is then an
-# approximation reported at that reference level).
-icc_tbl <- purrr::imap_dfr(mods, function(mod, nm) {
-  icc <- tryCatch({
-    vc    <- nlme::VarCorr(mod)
-    v_ind <- as.numeric(vc[rownames(vc) == "(Intercept)", "Variance"])
-    v_res <- sigma(mod)^2
-    denom <- v_ind + v_res
-    if (length(v_ind) && is.finite(denom) && denom > 0) v_ind / denom else NA_real_
-  }, error = function(e) NA_real_)
-
-  tibble::tibble(key = nm, ICC = icc)
-})
+# ICC removed: with a species-specific residual variance the ICC is no longer a
+# single well-defined quantity, so it is not reported.
 
 # Final table: no chi2, df or p value entered by hand
 lmm_summary <- lrt_summary %>%
   dplyr::left_join(r2_tbl,  by = "key") %>%
-  dplyr::left_join(icc_tbl, by = "key") %>%
   dplyr::mutate(
     chi2 = round(chi2, 2),
     df   = as.integer(df),
     R2m  = round(R2m, 3),
-    R2c  = round(R2c, 3),
-    ICC  = round(ICC, 3)
+    R2c  = round(R2c, 3)
   ) %>%
   dplyr::select(
     Trait,
@@ -721,8 +720,7 @@ lmm_summary <- lrt_summary %>%
     df,
     p,
     R2m,
-    R2c,
-    ICC
+    R2c
   )
 
 print(lmm_summary)
@@ -738,9 +736,7 @@ ft2 <- flextable(lmm_summary) %>%
       "species-specific, varIdent) was selected per trait by AIC, and the ",
       "species effect was tested under the retained structure. ",
       "R²m = marginal R² (fixed effects only); ",
-      "R²c = conditional R² (fixed and random effects); ",
-      "ICC = intraclass correlation coefficient calculated from the ",
-      "variance components of the final REML-fitted models."
+      "R²c = conditional R² (fixed and random effects)."
     )
   ) %>%
   set_header_labels(
@@ -749,8 +745,7 @@ ft2 <- flextable(lmm_summary) %>%
     df    = "df",
     p     = "p",
     R2m   = "R²m",
-    R2c   = "R²c",
-    ICC   = "ICC"
+    R2c   = "R²c"
   ) %>%
   bold(part = "header") %>%
   align(align = "center", part = "all") %>%

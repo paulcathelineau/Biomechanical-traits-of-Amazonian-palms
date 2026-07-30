@@ -128,8 +128,26 @@ figures); the spatial analysis adds a dedicated spatial-structure stage.
 
 ### 2. Model fitting
 - Linear mixed-effects models (LMMs) with an individual-level random intercept.
-- **Interspecific**: `trait ~ species + (1|individual)`.
-- **Intraspecific**: `trait ~ site (+ ontogeny) + (1|individual)`.
+- **Interspecific**: `trait ~ species + (1|base_id)` (`nlme::lme`). `base_id`
+  is a globally unique palm id, so the random intercept already nests
+  individuals within species. For each trait, three candidate models are
+  compared by AIC (all fitted by ML): a null model, a full model with a
+  **common** residual variance, and a full model with a **species-specific**
+  residual variance (`weights = varIdent(~1|species)`). The residual-variance
+  structure minimising AIC is retained; the species effect is then tested by a
+  likelihood-ratio test under that structure, and the model refitted by REML.
+- **Intraspecific** (one model set fitted **per species**): four nested
+  candidate LMMs, all with `(1|base_id)` and a homogeneous residual variance
+  across sites, compared by AICc:
+  - `null`     : `trait ~ 1`
+  - `ontogeny` : `trait ~ ont`          (`ont` = rachis length, a quantitative
+    proxy of developmental stage)
+  - `site`     : `trait ~ site`
+  - `full`     : `trait ~ site + ont`
+
+  The **site** effect is tested by `full` vs `ontogeny` and the **ontogeny**
+  effect by `full` vs `site` (partial LRTs, i.e. each effect adjusted for the
+  other).
 - **Spatial**: distance-to-centre LMMs and per-species × site linear models
   with spatially correlated residuals (fitted by REML; `nlme::gls`).
 
