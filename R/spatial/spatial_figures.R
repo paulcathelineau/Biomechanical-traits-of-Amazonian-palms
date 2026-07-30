@@ -644,8 +644,11 @@ plot_getis_map_gi_only <- function(getis_df,
   val_range <- range(df_plot$value, na.rm = TRUE)
   df_plot   <- df_plot |>
     dplyr::mutate(
-      pt_size = 2 + 6 * (value - val_range[1]) /
-        (diff(val_range) + 1e-9),
+      # size encodes the trait value: map the DIAMETER to sqrt(value) so that
+      # the perceived AREA (pi r^2) is proportional to the value, not value^2
+      # (avoids visually exaggerating high values; requested by co-author).
+      pt_size = 2 + 6 * sqrt((value - val_range[1]) /
+        (diff(val_range) + 1e-9)),
       Gi_class = factor(Gi_class, levels = names(gi_pal))
     )
   
@@ -800,8 +803,11 @@ plot_getis_map_gistar_only <- function(getis_df,
   val_range <- range(df_plot$value, na.rm = TRUE)
   df_plot   <- df_plot |>
     dplyr::mutate(
-      pt_size = 2 + 6 * (value - val_range[1]) /
-        (diff(val_range) + 1e-9),
+      # size encodes the trait value: map the DIAMETER to sqrt(value) so that
+      # the perceived AREA (pi r^2) is proportional to the value, not value^2
+      # (avoids visually exaggerating high values; requested by co-author).
+      pt_size = 2 + 6 * sqrt((value - val_range[1]) /
+        (diff(val_range) + 1e-9)),
       Gistar_class = factor(Gistar_class, levels = names(gi_pal))
     )
   
@@ -2429,8 +2435,8 @@ export_spatial_word_tables <- function(swm_mem_summary, getis_summary, gls_summa
   ft <- function(df, cap) if (nrow(df) > 0) style_ft(flextable::flextable(df), cap) else NULL
 
   ft1 <- ft(t1, "Table 1. SWM/MEM selection per species x site x trait (Bauman 2018): optimal spatial weighting matrix, scale family and adjusted R2. Significant combinations only.")
-  ft2 <- ft(t2, "Table 2. Getis-Ord Gi* local clustering (min_conn1, inverse distance): number of hotspot / coldspot individuals (|Z| > 1.96, 999 permutations). Combinations with at least one significant cluster.")
-  ft3 <- ft(t3, "Table 3. Distance-to-centre effect on mechanical traits from a linear model with spatially correlated residuals (beta, SE, raw Wald p-value). Significant effects only (raw p < 0.05); resid. SAC = residual spatial autocorrelation (Moran on the model residuals).")
+  ft2 <- ft(t2, "Table 2. Getis-Ord Gi* local clustering (topo_binary: a uniform binary distance band at the ring-ditch enclosure radius r = sqrt(A/pi)): number of hotspot / coldspot individuals (|Z| > 1.96, 999 permutations). Combinations with at least one significant cluster.")
+  ft3 <- ft(t3, "Table 3. Distance-to-centre effect on mechanical traits from a linear model with spatially correlated residuals. beta = the standardised distance-to-ring-ditch coefficient (b1 in Eq. 3 of the main text); with SE and the raw Wald p-value. Significant effects only (raw p < 0.05); resid. SAC = residual spatial autocorrelation (Moran on the model residuals).")
 
   add_tbl <- function(doc, title, ftx) {
     doc <- officer::body_add_par(doc, title, style = "heading 2")
