@@ -93,7 +93,10 @@ diag_model_dir <- here("Out", "intraspe_lmer", "model_tests")
 dir.create(diag_out_dir,   recursive = TRUE, showWarnings = FALSE)
 dir.create(diag_model_dir, recursive = TRUE, showWarnings = FALSE)
 
-# Import and reshape the data
+# Import and reshape the data. prepare_intraspecific() applies the same
+# identified exclusions as main_interspecific.R PART 1 (undetermined
+# individuals dropped; the 2 truncated-tensile-test coupons NA'd on their
+# tensile-derived traits only) -- see prep_data_intraspecific.R step 1b.
 prep <- prepare_intraspecific(xls_file)
 
 df      <- prep$df

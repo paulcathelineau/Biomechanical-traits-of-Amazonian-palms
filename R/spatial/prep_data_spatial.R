@@ -25,8 +25,10 @@ library(sf)
 #'
 #' Reads the morphology (sheet 1) and biomechanics (sheet 2) sheets of the
 #' Excel workbook, joins them on a shared `base_id`, derives the replicate
-#' number from the sample ID, and optionally aggregates technical replicates
-#' by taking the mean of each mechanical variable.
+#' number from the sample ID, NA's the tensile-derived traits of the two
+#' identified truncated-tensile-test coupons (same exclusion as the
+#' interspecific/intraspecific pipelines), and optionally aggregates
+#' technical replicates by taking the mean of each mechanical variable.
 #'
 #' @param xls_file             Path to the Excel workbook (morphology +
 #'                              biomechanics sheets).
@@ -81,7 +83,23 @@ prepare_data <- function(xls_file,
   if (!include_deformation && "maximum_strain" %in% names(df)) {
     df <- df |> select(-maximum_strain)
   }
-  
+
+  # Truncated tensile tests -- propagated from the interspecific/intraspecific
+  # pipelines (see prep_data_intraspecific.R step 1b): these two coupons
+  # stopped before rupture (strain range < 0.002; the stress-strain curve
+  # never reached failure), so their tensile-derived values (Ey, UTS, strain
+  # at rupture, specific modulus) are invalid measurement errors. Density is a
+  # separate mass/volume measurement and is retained. Applied BEFORE replicate
+  # aggregation so the per-individual mean below is computed only from the
+  # remaining valid replicates (mean(..., na.rm = TRUE)).
+  bad_tensile_samples <- c("GALB_0126_3", "GALB_0116_1")
+  df <- df |>
+    mutate(across(
+      any_of(c("young_modulus", "ultimate_tensile_strength",
+               "maximum_strain", "specific_modulus")),
+      ~ ifelse(sample_id %in% bad_tensile_samples, NA_real_, .x)
+    ))
+
   if (aggregate_replicates) {
     
     biomech_vars <- c(
