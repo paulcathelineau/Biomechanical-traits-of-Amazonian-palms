@@ -81,7 +81,8 @@ diagnostic_inter <- function(df_all, response, out_dir = diag_out_dir, verbose =
 
   # 8) Combined plot (3 panels)
   png(fig_comb, width = 1800, height = 600, res = 150)
-  op <- par(no.readonly = TRUE); on.exit({ par(op); dev.off() }, add = TRUE)
+  op <- par(no.readonly = TRUE)
+  on.exit({ par(op); if (dev.cur() > 1) dev.off() }, add = TRUE)
   par(mfrow = c(1,3), mar = c(5,4,3,1))
 
   # A) Residuals vs Fitted
@@ -108,7 +109,7 @@ diagnostic_inter <- function(df_all, response, out_dir = diag_out_dir, verbose =
                        main = paste("DHARMa QQ-uniform\nVariable:", response)),
     error = function(e) { plot.new(); title("QQ-uniform unavailable") }
   )
-  dev.off()
+  # device closed by the guarded on.exit() above (avoids a double dev.off())
 
   # 9) Text report
   capture.output({
