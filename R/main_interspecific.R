@@ -8,7 +8,7 @@
 #   Test whether biomechanical traits differ among palm species using linear
 #   mixed-effects models (species as fixed effect, individual palm as random
 #   intercept), then summarise and visualise the results (boxplots, ridgelines,
-#   PCA, LDA, descriptive and publication-ready tables).
+#   descriptive and publication-ready tables).
 #
 # TRAITS ANALYSED
 #   density, Young's modulus (Ey), ultimate tensile strength (UTS),
@@ -17,7 +17,7 @@
 # REQUIRED SOURCE FILES  (sourced below, in R/interspecific/)
 #   prep_data_interspecific.R        import & clean the raw Excel data
 #   diagnostic_interspecific.R       per-trait LMM diagnostics (DHARMa)
-#   interspecific_models_analysis.R  outlier filtering + PCA / LDA
+#   interspecific_models_analysis.R  preliminary-LMM outlier flagging (sensitivity)
 #   interspecific_figures.R          figure & table helper functions
 #
 # REQUIRED INPUT DATA
@@ -36,9 +36,9 @@
 #   PART 1  Data import + per-trait diagnostic LMMs (save models to .rds)
 #   PART 2  Optimal transformations + DHARMa outlier removal
 #   PART 3  LMM: LRT (ML) then final models (REML)
-#   PART 4  Post-hoc (Tukey) letters + stacked boxplots
+#   PART 4  Post-hoc (M3 emmeans) letters + stacked boxplots
 #   PART 5  Post-hoc table + global & per-species distributions
-#   PART 6  Multivariate analyses (PCA + LDA) + individual plots
+#   PART 6  Individual plots per variable
 #   PART 7  Descriptive tables (CSV/PNG) + global means
 #   PART 8  Publication-ready Word tables
 # ============================================================================
@@ -88,6 +88,20 @@ df <- prepare_data(xls_file, scale_deformation = FALSE) %>%
   ) %>%
   droplevels()
 
+# --- Identified measurement errors: truncated tensile tests -------------------
+# These two coupons stopped before rupture (strain range < 0.002; the stress-
+# strain curve never reached failure), so their tensile-derived values
+# (Ey, UTS, strain at rupture, specific modulus) are invalid. Their density is a
+# separate mass/volume measurement and is retained. Only the tensile traits are
+# set to NA (they are then dropped per-trait by complete.cases downstream).
+bad_tensile_samples <- c("GALB_0126_3", "GALB_0116_1")
+df <- df %>%
+  dplyr::mutate(dplyr::across(
+    dplyr::any_of(c("young_modulus", "ultimate_tensile_strength",
+                    "maximum_strain", "specific_modulus")),
+    ~ ifelse(sample_id %in% bad_tensile_samples, NA_real_, .x)
+  ))
+
 responses <- c(
   "ultimate_tensile_strength",
   "maximum_strain",
@@ -125,9 +139,13 @@ saveRDS(global_object, global_rds)
 cat("[OK] Global RDS written to: ", global_rds, "\n", sep = "")
 
 # PART 2 — Optimal transformations -------------------------------------------
-# Reload the diagnostic models, apply the chosen transformation per trait
-# (log for density/Ey/UTS/specific modulus, none for maximum strain) and
-# remove DHARMa outliers, producing one clean data frame per trait.
+# Reload the diagnostic models and apply the chosen transformation per trait
+# (log for density/Ey/UTS/specific modulus, none for maximum strain).
+# The MAIN analysis keeps ALL observations: automatic DHARMa exclusion is judged
+# under a homoscedastic preliminary model and over-flags naturally variable
+# species, so it is only reported (counts) and used as a sensitivity analysis.
+# Set REMOVE_PRELIMINARY_LMM_OUTLIERS <- TRUE to reproduce the outlier-removed (sensitivity) run.
+REMOVE_PRELIMINARY_LMM_OUTLIERS <- FALSE
 
 mods_diag <- global_object$models
 
@@ -135,15 +153,15 @@ needed <- c("density", "maximum_strain", "young_modulus", "ultimate_tensile_stre
 stopifnot(all(needed %in% names(mods_diag)))
 
 prep_d  <- prepare_from_global_model(mods_diag[["density"]],
-                                     response_name = "density",             transform = "log")
+                                     response_name = "density",             transform = "log",  remove_outliers = REMOVE_PRELIMINARY_LMM_OUTLIERS)
 prep_md <- prepare_from_global_model(mods_diag[["maximum_strain"]],
-                                     response_name = "maximum_strain", transform = "none")
+                                     response_name = "maximum_strain", transform = "none", remove_outliers = REMOVE_PRELIMINARY_LMM_OUTLIERS)
 prep_y  <- prepare_from_global_model(mods_diag[["young_modulus"]],
-                                     response_name = "young_modulus",       transform = "log")
+                                     response_name = "young_modulus",       transform = "log",  remove_outliers = REMOVE_PRELIMINARY_LMM_OUTLIERS)
 prep_u  <- prepare_from_global_model(mods_diag[["ultimate_tensile_strength"]],
-                                     response_name = "ultimate_tensile_strength", transform = "log")
+                                     response_name = "ultimate_tensile_strength", transform = "log", remove_outliers = REMOVE_PRELIMINARY_LMM_OUTLIERS)
 prep_sp <- prepare_from_global_model(mods_diag[["specific_modulus"]],
-                                     response_name = "specific_modulus",    transform = "log")
+                                     response_name = "specific_modulus",    transform = "log",  remove_outliers = REMOVE_PRELIMINARY_LMM_OUTLIERS)
 
 density                   <- prep_d$df_clean
 maximum_strain       <- prep_md$df_clean
@@ -187,92 +205,118 @@ lmm_specs <- list(
   )
 )
 
-# For each trait (nlme::lme so that a species-specific residual variance can be
-# fitted), a single AIC-based model selection with ALL candidates fitted by ML
-# (their likelihoods are then directly comparable; Burnham & Anderson 2002 —
-# same AIC-based logic as the intraspecific analysis):
-#     null (homo)   : resp ~ 1        , (1|base_id)
-#     species (homo): resp ~ species  , (1|base_id)
-#     species (het) : resp ~ species  , (1|base_id) + varIdent(~1|species)
-# The AIC ranking answers both questions at once: species vs null (is there a
-# species effect?) and het vs homo (is the residual variance species-specific?).
-# The species effect is also reported as an ML LRT under the retained variance
-# structure, and the retained model is refitted by REML for unbiased estimates.
-# NOTE: base_id is a globally unique palm id, so (1|base_id) already nests the
-#   individual within species (implicit nesting); only the variance axis is
-#   addressed here (varIdent).
+# Export the transformed per-trait data (all observations retained; data +
+# response column +
+# label for each trait). This decouples the heavy cleaning step from the model
+# comparison: a reviewer can reload this single object and re-run the LMMs and the
+# residual-variance model comparison step by step (see R/interspecific/
+# interspecific_variance_stepwise.R), without re-running the whole pipeline.
+saveRDS(lmm_specs, file = file.path(export_dir, "interspe_cleaned_lmm_specs.rds"))
+cat("[OK] Cleaned per-trait data saved to interspe_cleaned_lmm_specs.rds\n")
+
+# For each trait, four nested models are fitted with glmmTMB, ALL by ML so their
+# likelihoods / AIC / BIC are directly comparable (Burnham & Anderson 2002):
+#     null (homo)   : y ~ 1        + (1|base_id)                , disp ~ 1
+#     species (homo): y ~ species  + (1|base_id)                , disp ~ 1
+#     species (het) : y ~ species  + (1|base_id)                , disp ~ species
+#     mod_full (M3) : y ~ species  + diag(0+species|base_id)    , disp ~ species
+# The four form the additive ladder null -> homo -> het -> M3, each rung adding
+# species-specificity to ONE component (mean / residual variance / between-
+# individual variance). M3 -- both variance components species-specific -- is
+# fitted JOINTLY by glmmTMB (diagonal random-effect structure + species-specific
+# dispersion), so its logLik/AIC/BIC/AICc are read off a single fit (no per-
+# species union, no by-hand BIC). The final model is M3, refitted by REML.
+# NOTE: base_id is a globally unique palm id (individual nested in species).
 fit_species_lmm <- function(spec) {
   d <- spec$data
   d <- d[stats::complete.cases(d[, c(spec$response, "species", "base_id")]), , drop = FALSE]
+  d$yy      <- d[[spec$response]]
   d$species <- droplevels(as.factor(d$species))
   d$base_id <- as.factor(d$base_id)
 
-  f_full <- stats::as.formula(paste(spec$response, "~ species"))
-  f_null <- stats::as.formula(paste(spec$response, "~ 1"))
-  ctrl   <- nlme::lmeControl(opt = "optim", maxIter = 200, msMaxIter = 200)
+  ctrl <- glmmTMB::glmmTMBControl(parallel = 1)
+  fitTMB <- function(fixed, disp, reml)
+    glmmTMB::glmmTMB(fixed, dispformula = disp, family = gaussian(),
+                     REML = reml, data = d, control = ctrl)
 
-  fit <- function(f, wts, method)
-    nlme::lme(fixed = f, random = ~ 1 | base_id, weights = wts,
-              data = d, method = method, control = ctrl)
+  # --- candidate models (ALL by ML -> comparable AIC/BIC) --------------------
+  M0 <- fitTMB(yy ~ 1        + (1 | base_id),                 ~ 1,        FALSE)  # null,    homo
+  M1 <- fitTMB(yy ~ 0 + species + (1 | base_id),              ~ 1,        FALSE)  # + species mean
+  M2 <- fitTMB(yy ~ 0 + species + (1 | base_id),              ~ 0 + species, FALSE) # + species residual var
+  M3 <- fitTMB(yy ~ 0 + species + diag(0 + species | base_id), ~ 0 + species, FALSE) # + species between-ind var
 
-  vi <- nlme::varIdent(form = ~ 1 | species)
+  # --- reliability checks BEFORE any inference (glmmTMB): convergence code,
+  #     positive-definite Hessian, finite log-likelihood and finite fixed-effect
+  #     SEs. An unreliable fit warns (turn into stop() to hard-fail).
+  chk <- function(m, lab) {
+    okc <- isTRUE(m$fit$convergence == 0)
+    okh <- isTRUE(m$sdr$pdHess)
+    okl <- is.finite(as.numeric(logLik(m)))
+    oks <- tryCatch(all(is.finite(sqrt(diag(glmmTMB::vcov(m)$cond)))),
+                    error = function(e) FALSE)
+    if (!(okc && okh && okl && oks))
+      warning(sprintf("[%s] unreliable %s fit (convergence=%s, pdHess=%s, finite logLik=%s, finite SE=%s)",
+                      spec$label, lab, m$fit$convergence, okh, okl, oks), call. = FALSE)
+    c(convergence = as.integer(m$fit$convergence), pdHess = okh,
+      finite_logLik = okl, finite_SE = oks)
+  }
+  cat("[", spec$label, "] glmmTMB fit reliability (convergence 0 = OK):\n", sep = "")
+  print(rbind(M0 = chk(M0, "M0"), M1 = chk(M1, "M1"),
+              M2 = chk(M2, "M2"), M3 = chk(M3, "M3")))
 
-  # --- candidate models (ALL by ML -> comparable AIC) ------------------------
-  m_null <- fit(f_null, NULL, "ML")
-  m_homo <- fit(f_full, NULL, "ML")
-  m_het  <- fit(f_full, vi,   "ML")
-
-  aic_table <- data.frame(
-    candidate = c("null (homo)", "species (homo)", "species (het/varIdent)"),
-    npar      = c(attr(logLik(m_null), "df"),
-                  attr(logLik(m_homo), "df"),
-                  attr(logLik(m_het),  "df")),
-    logLik    = c(as.numeric(logLik(m_null)),
-                  as.numeric(logLik(m_homo)),
-                  as.numeric(logLik(m_het))),
-    AIC       = c(AIC(m_null), AIC(m_homo), AIC(m_het)),
-    row.names = NULL
+  # AIC/BIC/AICc read directly off each single glmmTMB fit.
+  ic_fit <- function(m) {
+    logL <- as.numeric(logLik(m)); k <- attr(logLik(m), "df"); n <- stats::nobs(m)
+    c(npar = k, logLik = logL,
+      AIC  = -2 * logL + 2 * k,
+      BIC  = -2 * logL + k * log(n),
+      AICc = -2 * logL + 2 * k + 2 * k * (k + 1) / (n - k - 1))
+  }
+  rows <- rbind(
+    "null (homo)"            = ic_fit(M0),
+    "species (homo)"         = ic_fit(M1),
+    "species (het)"          = ic_fit(M2),
+    "mod_full (species)"     = ic_fit(M3)
   )
+  aic_table <- data.frame(candidate = rownames(rows), rows,
+                          row.names = NULL, check.names = FALSE)
   aic_table$dAIC <- aic_table$AIC - min(aic_table$AIC)
 
-  # --- LRT for the residual-variance structure -------------------------------
-  #     m_homo and m_het share the SAME fixed effects (species) and differ only
-  #     by the varIdent term, so this LRT is valid; it provides a p-value for the
-  #     significance of residual-variance heterogeneity among species.
-  var_cmp <- anova(m_homo, m_het)
-  var_lrt <- list(chi2 = var_cmp[["L.Ratio"]][2],
-                  df   = var_cmp[["df"]][2] - var_cmp[["df"]][1],
-                  p    = var_cmp[["p-value"]][2])
-
-  # --- retained residual-variance structure (AIC: het vs homo) ---------------
-  het_retained  <- AIC(m_het) < AIC(m_homo)
-  var_structure <- if (het_retained) "heteroscedastic" else "homoscedastic"
-  wts           <- if (het_retained) vi else NULL
-
-  # --- species effect: ML LRT under the retained variance structure ----------
-  if (het_retained) {
-    m_null_ret <- fit(f_null, vi, "ML")
-    m_full_ret <- m_het
-  } else {
-    m_null_ret <- m_null
-    m_full_ret <- m_homo
+  # --- nested LRTs, each isolating one component (all ML, 4 df) ---------------
+  #     Interior nulls for the two variance rungs (equality of positive
+  #     variances) -> standard chi2_4, no boundary correction.
+  lrt2 <- function(a, b) {
+    chi <- 2 * (as.numeric(logLik(b)) - as.numeric(logLik(a)))
+    df  <- attr(logLik(b), "df") - attr(logLik(a), "df")
+    list(chi2 = chi, df = df, p = stats::pchisq(chi, df, lower.tail = FALSE))
   }
-  sp_cmp <- anova(m_null_ret, m_full_ret)
-  lrt <- list(chi2 = sp_cmp[["L.Ratio"]][2],
-              df   = sp_cmp[["df"]][2] - sp_cmp[["df"]][1],
-              p    = sp_cmp[["p-value"]][2])
+  var_lrt     <- lrt2(M1, M2)   # species-specific RESIDUAL variance?
+  var_ind_lrt <- lrt2(M2, M3)   # species-specific BETWEEN-INDIVIDUAL variance?
 
-  # --- final model: retained structure, refitted by REML ---------------------
-  m_final <- fit(f_full, wts, "REML")
+  # omnibus species-mean effect tested UNDER THE M3 structure (both variance
+  # components species-specific in the null and the full model), consistent with
+  # the model used for the post-hoc. Tests H0: mu_1 = ... = mu_5 while allowing
+  # per-species between-individual and residual variances in both models.
+  M3_null <- fitTMB(yy ~ 1 + diag(0 + species | base_id), ~ 0 + species, FALSE)
+  invisible(chk(M3_null, "M3_null"))
+  lrt <- lrt2(M3_null, M3)
 
-  cat("\n[", spec$label, "] variance structure retained: ", var_structure, "\n", sep = "")
+  var_structure <- "M3 (species-specific mean, between-individual and residual variance)"
+
+  # --- final model: M3 refitted by REML for unbiased estimates ---------------
+  m_final <- fitTMB(yy ~ 0 + species + diag(0 + species | base_id), ~ 0 + species, TRUE)
+  invisible(chk(m_final, "M3 REML"))
+
+  cat("\n[", spec$label, "] AIC/BIC comparison (glmmTMB, ML):\n", sep = "")
   print(aic_table)
-  cat("[", spec$label, "] variance LRT (homo vs het): chi2 = ",
-      round(var_lrt$chi2, 2), ", df = ", var_lrt$df, ", p = ", signif(var_lrt$p, 3), "\n", sep = "")
-  cat("[", spec$label, "] species LRT (ML, retained structure): chi2 = ",
-      round(lrt$chi2, 2), ", df = ", lrt$df, ", p = ", signif(lrt$p, 3), "\n", sep = "")
+  cat("[", spec$label, "] species mean LRT (M3_null vs M3): chi2 = ", round(lrt$chi2, 2),
+      ", df = ", lrt$df, ", p = ", signif(lrt$p, 3), "\n", sep = "")
+  cat("[", spec$label, "] residual-var LRT (M1 vs M2): chi2 = ", round(var_lrt$chi2, 2),
+      ", df = ", var_lrt$df, ", p = ", signif(var_lrt$p, 3), "\n", sep = "")
+  cat("[", spec$label, "] between-individual-var LRT (M2 vs M3): chi2 = ", round(var_ind_lrt$chi2, 2),
+      ", df = ", var_ind_lrt$df, ", p = ", signif(var_ind_lrt$p, 3), "\n", sep = "")
 
-  list(model_reml = m_final, lrt = lrt, var_lrt = var_lrt,
+  list(model_reml = m_final, lrt = lrt, var_lrt = var_lrt, var_ind_lrt = var_ind_lrt,
        var_structure = var_structure, aic_table = aic_table)
 }
 
@@ -317,28 +361,70 @@ print(
     dplyr::select(Trait, chi2, df, p)
 )
 
-# REML summaries
-lapply(names(mods), function(nm) {
+# --- Species-effect decomposition across model components (Supplementary 1.1) -
+# The four nested candidates form the ADDITIVE ladder
+#     null (homo) -> species (homo) -> species (het) -> mod_full (M3),
+# each rung adding species-specificity to ONE component (each df = 4):
+#   null -> homo : FIXED effect          (the species mean)
+#   homo -> het  : RESIDUAL variance      (replicate-level, species-specific)
+#   het  -> M3   : RANDOM-effect variance (between-individual, palm-level)
+# Each rung is a nested LRT, chi2 = 2*dlogLik. The three chi2 add up algebraically
+# to the null->M3 difference, but this is a SEQUENTIAL (order-dependent) series of
+# likelihood improvements obtained by introducing species dependence successively
+# in the mean, the residual variance and the between-individual variance -- NOT an
+# orthogonal partition of a single "species effect". The omnibus species-mean test
+# is M3_null vs M3 (Table 3), not the M0->M1 rung (which tests the mean under
+# homoscedastic variances). The two variance rungs test EQUALITY of positive
+# variances (interior null) -> standard chi2_4, no boundary correction. All four
+# models are fitted jointly with glmmTMB, so their logLik/AIC/BIC/AICc are read
+# directly from each single fit; the dAIC/dBIC below come from that aic_table.
+component_tbl <- purrr::imap_dfr(fits, function(f, key) {
+  at  <- f$aic_table
+  row <- function(nm) at[at$candidate == nm, , drop = FALSE]
+  rung <- function(a_nm, b_nm) {
+    a <- row(a_nm); b <- row(b_nm)
+    if (!nrow(a) || !nrow(b))
+      return(c(chi2 = NA_real_, p = NA_real_, dAIC = NA_real_, dBIC = NA_real_))
+    chi <- 2 * (b$logLik - a$logLik); df <- b$npar - a$npar
+    c(chi2 = unname(chi), p = unname(pchisq(chi, df, lower.tail = FALSE)),
+      dAIC = unname(a$AIC - b$AIC), dBIC = unname(a$BIC - b$BIC))
+  }
+  s_mean <- rung("null (homo)",    "species (homo)")           # FIXED
+  s_res  <- rung("species (homo)", "species (het)")            # RESIDUAL
+  s_ind  <- rung("species (het)",  "mod_full (species)")       # RANDOM
+  fmtp <- function(p) ifelse(is.na(p), NA_character_,
+                             ifelse(p < 0.001, "<0.001", formatC(p, format = "f", digits = 3)))
+  tibble::tibble(
+    Trait      = lmm_specs[[key]]$label,
+    mean_chi2  = round(s_mean["chi2"], 1), mean_p  = fmtp(s_mean["p"]),
+    mean_dAIC  = round(s_mean["dAIC"], 1), mean_dBIC  = round(s_mean["dBIC"], 1),
+    resid_chi2 = round(s_res["chi2"], 1),  resid_p = fmtp(s_res["p"]),
+    resid_dAIC = round(s_res["dAIC"], 1),  resid_dBIC = round(s_res["dBIC"], 1),
+    ind_chi2   = round(s_ind["chi2"], 1),  ind_p   = fmtp(s_ind["p"]),
+    ind_dAIC   = round(s_ind["dAIC"], 1),  ind_dBIC   = round(s_ind["dBIC"], 1),
+    total_chi2 = round(s_mean["chi2"] + s_res["chi2"] + s_ind["chi2"], 1)  # = null->full
+  )
+})
+cat("\n=== Species-effect decomposition (additive ladder null->homo->het->full) ===\n")
+print(as.data.frame(component_tbl))
+
+# REML summaries (invisible() so the list is not auto-printed a second time)
+invisible(lapply(names(mods), function(nm) {
   cat("\n=== Summary (REML) —", nm, "===\n")
   print(summary(mods[[nm]]))
-})
+}))
 
-# NB: sjPlot::tab_model does not support nlme::lme with a varIdent structure;
-# the REML summaries printed above already report the fixed effects and the
-# variance components (including the per-species residual SDs when the
-# heteroscedastic structure was retained).
+# The glmmTMB M3 REML summaries printed above report the per-species means
+# (conditional model), the per-species between-individual variances (diagonal
+# random effect) and the per-species residual variances (dispersion model).
 
 # PART 4 — Post-hoc + figures ------------------------------------------------
-# Derive Tukey compact-letter groupings per trait, then draw the stacked
-# boxplot figure (one panel per trait, species on the shared x-axis).
+# Post-hoc groupings from the joint M3 models already fitted above (mods):
+# pairwise comparisons of the estimated marginal means (emmeans), with a
+# multivariate-t multiplicity adjustment that uses the per-species variances of
+# M3. Then draw the stacked boxplot figure.
 
-letters_list <- list(
-  Density             = make_letters_df(mods$Density,             "species"),
-  maximum_strain = make_letters_df(mods$maximum_strain, "species"),
-  Young_modulus       = make_letters_df(mods$Young_modulus,       "species"),
-  UTS                 = make_letters_df(mods$UTS,                 "species"),
-  Specific_modulus    = make_letters_df(mods$Specific_modulus,    "species")
-)
+letters_list <- purrr::map(mods, make_letters_m3)
 
 p1 <- make_plot("Density",             mods$Density,             density,                   letters_list$Density,             FALSE, TRUE)
 p2 <- make_plot("maximum_strain", mods$maximum_strain, maximum_strain,       letters_list$maximum_strain, FALSE, TRUE)
@@ -364,18 +450,19 @@ ggsave(
 cat("[OK] Boxplot figure saved\n")
 
 # PART 5 — Post-hoc table ----------------------------------------------------
-# Export the full pairwise Tukey contrast table (gt) and the distribution
-# figures: global densities (all species pooled) and per-species ridgelines.
+# Export the full pairwise contrast table (gt) from the joint M3 models (emmeans,
+# multivariate-t adjustment) and the distribution figures: global densities (all
+# species pooled) and per-species ridgelines.
 
-posthoc_gt <- make_posthoc_table(mods)
+posthoc_gt <- make_posthoc_table_m3(mods, lmm_specs)
 
 gtsave(
   posthoc_gt,
-  filename = here("Out", "interspe_lmer", "POSTHOC_TUKEY_TABLE.png"),
+  filename = here("Out", "interspe_lmer", "POSTHOC_M3_TABLE.png"),
   vwidth   = 800,
   vheight  = 3200   # +600 for the specific_modulus contrasts
 )
-cat("[OK] Tukey table saved\n")
+cat("[OK] Post-hoc (M3) table saved\n")
 
 # ── Global distributions ─────────────────────────────────────────────────────
 p_global <- make_global_density_plot(df)
@@ -392,48 +479,8 @@ ggsave(filename = here("Out", "interspe_lmer", "SPECIES_RIDGELINE_DISTRIBUTIONS.
        plot     = p_ridges,
        width    = 30, height = 26, dpi = 600)
 
-# PART 6 — PCA + LDA ---------------------------------------------------------
-# Multivariate view of the 4 raw traits: PCA biplot (structure) and LDA
-# (species separation + LOO-CV confusion matrix), saved separately and combined.
-
-library(MASS)
-library(ggrepel)
-
-df_mv   <- prepare_multivariate(df)
-pca_res <- run_pca(df_mv)
-p_pca   <- make_pca_plot(pca_res)
-
-ggsave(
-  filename = here("Out", "interspe_lmer", "PCA_INTERSPECIFIC.png"),
-  plot     = p_pca, width = 22, height = 16, dpi = 300
-)
-cat("[OK] PCA saved\n")
-
-lda_res   <- run_lda(df_mv)
-lda_plots <- make_lda_plot(lda_res)
-
-ggsave(
-  filename = here("Out", "interspe_lmer", "LDA_SCORES.png"),
-  plot     = lda_plots$p_scores, width = 22, height = 16, dpi = 300
-)
-ggsave(
-  filename = here("Out", "interspe_lmer", "LDA_CONFUSION.png"),
-  plot     = lda_plots$p_conf, width = 16, height = 14, dpi = 300
-)
-
-g_multi <- cowplot::plot_grid(
-  p_pca, lda_plots$p_scores,
-  ncol = 2, labels = c("A", "B"), label_size = 36
-)
-
-ggsave(
-  filename = here("Out", "interspe_lmer", "MULTIVARIATE_PCA_LDA.png"),
-  plot     = g_multi, width = 44, height = 18, dpi = 300
-)
-cat("[OK] Multivariate analyses saved\n")
-
-# PART 6b — Individual plots per variable ------------------------------------
-# One standalone PNG per trait (boxplot + jittered points + Tukey letters),
+# PART 6 — Individual plots per variable -------------------------------------
+# One standalone PNG per trait (boxplot + jittered points + M3 post-hoc letters),
 # for use as separate manuscript panels.
 
 if (!requireNamespace("ggbeeswarm", quietly = TRUE)) install.packages("ggbeeswarm")
@@ -557,7 +604,7 @@ desc_gt <- desc_tbl %>%
   gt(groupname_col = "trait_label") %>%
   tab_header(
     title    = md("**Descriptive statistics per mechanical trait and species**"),
-    subtitle = md("*Back-transformed values · sp. X excluded · outliers removed (DHARMa)*")
+    subtitle = md("*Back-transformed values · sp. X excluded · all valid observations retained*")
   ) %>%
   cols_label(
     species   = "Species",
@@ -684,12 +731,36 @@ ft1 <- flextable(t1_wide) %>%
 
 # ── Table 2: LMM summary ─────────────────────────────────────────────────────
 
-# R2 marginal and conditional computed on the final REML models
-if (!requireNamespace("MuMIn", quietly = TRUE)) install.packages("MuMIn")
-library(MuMIn)
+# R2 marginal and conditional, computed from the full per-species model M3
+# (one LMM per species). Because both variance components are species-specific
+# under M3, the Nakagawa (2013) denominator uses the sample-size-weighted mean
+# of the per-species between-individual and residual variances -- the standard
+# extension for a heteroscedastic model (Nakagawa, Johnson & Schielzeth 2017),
+# which is also invariant to the choice of reference species. The fixed-effect
+# variance is the sample-size-weighted variance of the species means.
+# NOTE: MuMIn::r.squaredGLMM() is not used: with a species-specific residual
+# variance it inserts a single reference residual variance, making the R2 depend
+# arbitrarily on the factor reference level.
+# Extracted DIRECTLY from the joint glmmTMB M3 model (m_final), no re-fitting:
+#   - species means           : fixef(m)$cond            (formula 0 + species)
+#   - between-individual var   : diag(VarCorr(m)$cond$base_id)   (diagonal RE)
+#   - residual var per species : exp(2 * fixef(m)$disp)   (gaussian dispersion
+#     model uses a log-link on the residual SD, so var = exp(2*disp))
+# n per species from the model frame; all four are in factor-level order.
+nakagawa_r2_m3 <- function(m) {
+  mu   <- as.numeric(glmmTMB::fixef(m)$cond)                     # species means
+  vind <- as.numeric(diag(glmmTMB::VarCorr(m)$cond$base_id))     # between-individual var / species
+  vres <- as.numeric(exp(2 * glmmTMB::fixef(m)$disp))            # residual var / species
+  ni   <- as.numeric(table(m$frame$species))                    # n / species (same factor order)
+  w    <- ni / sum(ni)
+  vf   <- sum(w * (mu - sum(w * mu))^2)   # fixed-effect variance (weighted var of species means)
+  va   <- sum(w * vind)                   # weighted-mean between-individual variance
+  ve   <- sum(w * vres)                   # weighted-mean residual variance
+  c(R2m = vf / (vf + va + ve), R2c = (vf + va) / (vf + va + ve))
+}
 
-r2_tbl <- purrr::imap_dfr(mods, function(mod, nm) {
-  r2 <- tryCatch(MuMIn::r.squaredGLMM(mod), error = function(e) NULL)
+r2_tbl <- purrr::imap_dfr(mods, function(m, nm) {
+  r2 <- tryCatch(nakagawa_r2_m3(m), error = function(e) NULL)
 
   if (is.null(r2)) {
     return(tibble::tibble(key = nm, R2m = NA_real_, R2c = NA_real_))
@@ -697,8 +768,8 @@ r2_tbl <- purrr::imap_dfr(mods, function(mod, nm) {
 
   tibble::tibble(
     key = nm,
-    R2m = unname(r2[1, "R2m"]),
-    R2c = unname(r2[1, "R2c"])
+    R2m = unname(r2["R2m"]),
+    R2c = unname(r2["R2c"])
   )
 })
 
@@ -728,14 +799,12 @@ print(lmm_summary)
 ft2 <- flextable(lmm_summary) %>%
   set_caption(
     caption = paste0(
-      "Table 2. Summary of linear mixed-effects models. ",
-      "LRT χ², degrees of freedom and p-values were obtained from ",
-      "likelihood-ratio tests comparing the full model with a null model ",
-      "including only the random intercept; both models were fitted by ",
-      "maximum likelihood. The residual-variance structure (homoscedastic vs ",
-      "species-specific, varIdent) was selected per trait by AIC, and the ",
-      "species effect was tested under the retained structure. ",
-      "R²m = marginal R² (fixed effects only); ",
+      "Table 2. Summary of the joint mixed-effects model M3 (species-specific ",
+      "mean, between-individual variance and residual variance, fitted with ",
+      "glmmTMB). LRT χ², degrees of freedom and p-values are from a likelihood-",
+      "ratio test of the overall species (mean) effect, comparing M3 with a null ",
+      "model (common mean) sharing the same M3 variance structure; both fitted ",
+      "by maximum likelihood. R²m = marginal R² (fixed effects only); ",
       "R²c = conditional R² (fixed and random effects)."
     )
   ) %>%
@@ -766,49 +835,51 @@ ft2 <- flextable(lmm_summary) %>%
   ) %>%
   autofit()
 
-# ── Table 3: Extreme species per trait (Tukey post-hoc) ──────────────────────
+# ── Table 3: Extreme species per trait (from the M3 marginal means) ──────────
 
-# Back-transformed means per species and trait
-means_bt <- desc_tbl %>%
-  dplyr::select(trait, species, mean) %>%
-  dplyr::filter(as.character(species) %in% species_levels)
+sp_labels_short <- c(
+  bacaba = "O. bacaba", bataua = "O. bataua", oleracea = "E. oleracea",
+  paramaca = "A. paramaca", sciophilum = "A. sciophilum"
+)
 
-# Identify highest / lowest and % difference
+# For each trait: estimated marginal means from the joint M3 model (back-
+# transformed where the response was log-scaled), the highest and lowest species,
+# the natural-scale percent difference, and the multiplicity-adjusted p (mvt) of
+# the highest-vs-lowest contrast.
 t3_rows <- purrr::map_df(trait_order, function(tr) {
-  sub <- means_bt %>% dplyr::filter(trait == tr) %>%
-    dplyr::arrange(dplyr::desc(mean))
+  m   <- mods[[tr]]
+  emm <- as.data.frame(emmeans::emmeans(m, ~ species, component = "cond"))
+  is_log <- grepl("^log_", lmm_specs[[tr]]$response)
+  emm$nat <- if (is_log) exp(emm$emmean) else emm$emmean
+  emm <- emm[order(-emm$nat), , drop = FALSE]
 
-  sp_high  <- as.character(sub$species[1])
-  sp_low   <- as.character(sub$species[nrow(sub)])
-  m_high   <- sub$mean[1]
-  m_low    <- sub$mean[nrow(sub)]
-  diff_pct <- round((m_low - m_high) / m_high * 100, 0)
-  diff_str <- ifelse(diff_pct > 0,
-                     paste0("+", diff_pct, "%"),
-                     paste0(diff_pct, "%"))
+  sp_high  <- as.character(emm$species[1])
+  sp_low   <- as.character(emm$species[nrow(emm)])
+  diff_pct <- round((emm$nat[nrow(emm)] - emm$nat[1]) / emm$nat[1] * 100, 0)
+  diff_str <- ifelse(diff_pct > 0, paste0("+", diff_pct, "%"), paste0(diff_pct, "%"))
 
-  sp_labels_short <- c(
-    bacaba     = "O. bacaba",
-    bataua     = "O. bataua",
-    oleracea   = "E. oleracea",
-    paramaca   = "A. paramaca",
-    sciophilum = "A. sciophilum"
-  )
+  pw  <- .m3_pairs(m)
+  key <- paste0(pw$A, "-", pw$B)
+  pv  <- pw$p.value[key %in% c(paste0(sp_high, "-", sp_low), paste0(sp_low, "-", sp_high))]
+  p_str <- if (length(pv) == 0 || is.na(pv[1])) "NA" else
+           if (pv[1] < 0.001) "<0.001" else formatC(pv[1], format = "f", digits = 3)
 
   tibble::tibble(
     Trait             = trait_labels[tr],
     `Highest species` = sp_labels_short[sp_high],
     `Lowest species`  = sp_labels_short[sp_low],
     `Difference (%)`  = diff_str,
-    p                 = "<0.001"   # all significant according to the LMMs
+    p                 = p_str
   )
 })
 
 ft3 <- flextable(t3_rows) %>%
   set_caption(caption = paste0(
-    "Table 3. Highest and lowest species per mechanical trait. ",
-    "Difference (%) = (lowest − highest) / highest × 100. ",
-    "All contrasts significant at p < 0.001 (Tukey post-hoc, REML)."
+    "Table 3. Highest and lowest species per mechanical trait, from the estimated ",
+    "marginal means of the joint model M3 (for the log-transformed traits ρ, Ey, ",
+    "UTS and E′, the back-transformed mean is a geometric mean). Difference (%) = ",
+    "(lowest − highest) / highest × 100 on the natural scale. p = multiplicity-",
+    "adjusted probability (multivariate-t) of the highest-versus-lowest contrast."
   )) %>%
   bold(part = "header") %>%
   italic(j = c("Highest species", "Lowest species")) %>%

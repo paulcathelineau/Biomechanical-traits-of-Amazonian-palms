@@ -5,12 +5,11 @@
 # ROLE   : Figure & table helper functions.
 #          Library sourced by main_interspecific.R (PARTS 4 to 8).
 # PROVIDES
-#   make_letters_df()                 Tukey compact-letter groupings (emmeans)
+#   make_letters_m3()                 M3 compact-letter groupings (emmeans, mvt)
 #   make_plot()                       stacked boxplot panel per trait
-#   make_posthoc_table()              pairwise Tukey contrasts (gt table)
+#   make_posthoc_table_m3()           pairwise M3 contrasts (gt table, emmeans)
 #   make_global_density_plot()        pooled distribution of the 4 traits
 #   make_species_ridgeline_plot_v2()  per-species ridgelines + custom legend
-#   make_pca_plot() / make_lda_plot() PCA biplot / LDA scores + confusion matrix
 #   save_individual_plots()           one standalone PNG per trait
 #   Also defines the shared species palette, labels and levels.
 # CONVENTIONS : English (British), density in kg/m3, sp. X excluded throughout.
@@ -47,32 +46,91 @@ var_labels <- c(
 )
 
 # ------------------------------------------------------------------------------
-# 1 : Tukey significance letters (emmeans)
+# 1b : Post-hoc on the joint M3 model (glmmTMB) via emmeans
 # ------------------------------------------------------------------------------
+# These helpers operate on the M3 models ALREADY fitted in the main script (mods)
+# -- no re-fitting. Pairwise comparisons of the estimated marginal means use the
+# joint covariance of the contrasts (multivariate-t adjustment), which uses the
+# per-species variances of M3 and does not assume homogeneous or equal contrast
+# standard errors.
 
-make_letters_df <- function(model, factor_name = "species") {
-  emm  <- emmeans::emmeans(model, reformulate(factor_name))
-  levs <- as.character(as.data.frame(emm)[[factor_name]])
-  levs <- levs[levs %in% species_levels]
+# emmeans pairwise contrasts from a fitted M3 model. The multivariate-t
+# adjustment is Monte-Carlo; a fixed seed makes the adjusted p-values (and hence
+# the compact-letter groupings) reproducible across runs.
+.m3_pairs <- function(model, adjustment = "mvt") {
+  emm <- emmeans::emmeans(model, ~ species, component = "cond")
+  set.seed(1L)
+  pw  <- as.data.frame(pairs(emm, adjust = adjustment))
+  pw$A <- trimws(sub("\\s*-.*", "", pw$contrast))
+  pw$B <- trimws(sub(".*-\\s*", "", pw$contrast))
+  pw$statistic <- if ("t.ratio" %in% names(pw)) pw$t.ratio else pw$z.ratio
+  pw[pw$A %in% species_levels & pw$B %in% species_levels & !is.na(pw$p.value), , drop = FALSE]
+}
 
-  pw <- as.data.frame(pairs(emm, adjust = "tukey"))
-  pw$A <- trimws(sub("\\s*-\\s*.*", "", pw$contrast))
-  pw$B <- trimws(sub(".*-\\s*",     "", pw$contrast))
-  pw   <- subset(pw, A %in% levs & B %in% levs & !is.na(p.value))
-
-  if (!nrow(pw)) {
-    lc <- setNames(rep("a", length(levs)), levs)
-  } else {
-    pvec <- setNames(pw$p.value, paste0(pw$A, "-", pw$B))
-    lc   <- multcompView::multcompLetters(pvec, threshold = 0.05)$Letters
-    lc   <- lc[levs]; names(lc) <- levs
-  }
-
+# Compact-letter groupings from a fitted M3 model (species + letters data frame).
+make_letters_m3 <- function(model, adjustment = "mvt") {
+  pw  <- .m3_pairs(model, adjustment)
+  lev <- intersect(species_levels, unique(c(pw$A, pw$B)))
+  lc  <- if (!nrow(pw)) stats::setNames(rep("a", length(lev)), lev) else
+    multcompView::multcompLetters(
+      stats::setNames(pw$p.value, paste0(pw$A, "-", pw$B)), threshold = 0.05)$Letters
+  lc <- lc[lev]
   data.frame(
-    species = factor(levs, levels = species_levels, ordered = TRUE),
+    species = factor(lev, levels = species_levels, ordered = TRUE),
     letters = unname(lc),
     stringsAsFactors = FALSE
   )
+}
+
+# Full pairwise contrast table (gt) across traits, from the fitted M3 models.
+# `models` is the named list of glmmTMB M3 fits (mods); `specs` supplies the
+# display labels (lmm_specs).
+make_posthoc_table_m3 <- function(models, specs, adjustment = "mvt") {
+  posthoc_tbl <- do.call(rbind, lapply(names(models), function(nm) {
+    pw <- .m3_pairs(models[[nm]], adjustment)
+    if (!nrow(pw)) return(NULL)
+    lab <- if (!is.null(specs[[nm]]$label)) specs[[nm]]$label else nm
+    df  <- if ("df" %in% names(pw)) pw$df else rep(NA_real_, nrow(pw))
+    data.frame(var = lab, contrast = pw$contrast,
+               estimate = pw$estimate, SE = pw$SE, df = df,
+               statistic = pw$statistic, p.value = pw$p.value,
+               sig = pw$p.value < 0.05, stringsAsFactors = FALSE)
+  }))
+  posthoc_tbl <- posthoc_tbl %>%
+    mutate(
+      estimate  = round(estimate, 3),
+      SE        = round(SE, 3),
+      df        = ifelse(is.finite(df), as.character(round(df, 1)), "—"),
+      statistic = round(statistic, 3),
+      p.value   = signif(p.value, 3)
+    )
+  posthoc_tbl %>%
+    gt() %>%
+    tab_header(
+      title    = md("**Post-hoc contrasts — estimated marginal means (model M3)**"),
+      subtitle = md(paste0("*Pairwise comparisons between species — glmmTMB M3, ",
+                           "multivariate-t adjustment. Estimate and SE are on the ",
+                           "model (analysis) scale; for log-transformed traits ",
+                           "(&rho;, Ey, UTS, E&prime;) they are differences of log-means, ",
+                           "i.e. log ratios (exp(Estimate) = geometric-mean ratio).*"))
+    ) %>%
+    cols_label(
+      var = "Variable", contrast = "Contrast", estimate = "Estimate", SE = "SE",
+      df = "df", statistic = "Test statistic", p.value = "p (mvt)", sig = "Sig."
+    ) %>%
+    tab_style(
+      style     = cell_text(weight = "bold"),
+      locations = cells_body(columns = p.value, rows = sig == TRUE)
+    ) %>%
+    cols_hide(columns = sig) %>%
+    tab_options(
+      table.font.size            = px(14),
+      heading.title.font.size    = px(20),
+      heading.subtitle.font.size = px(14),
+      table.width                = pct(100),
+      column_labels.font.weight  = "bold",
+      data_row.padding           = px(4)
+    )
 }
 
 # ------------------------------------------------------------------------------
@@ -87,7 +145,7 @@ make_plot <- function(nm, model, raw_df, letters_df,
     "Density"             = transform(raw_df, response = exp(log_density)),
     "Young_modulus"       = transform(raw_df, response = exp(log_young_modulus)),
     "UTS"                 = transform(raw_df, response = exp(log_ultimate_tensile_strength)),
-    "maximum_strain" = transform(raw_df, response = maximum_strain / 100),
+    "maximum_strain" = transform(raw_df, response = maximum_strain),   # raw_df already in %; do not re-divide
     "Specific_modulus"    = transform(raw_df, response = specific_modulus),
     raw_df
   )
@@ -150,75 +208,6 @@ make_plot <- function(nm, model, raw_df, letters_df,
                                   margin = margin(r = 50)),
       plot.margin  = margin(t = 10, r = 50, b = 0, l = 20),
       panel.border = element_rect(colour = "black", fill = NA, linewidth = 0.6)
-    )
-}
-
-# ------------------------------------------------------------------------------
-# 3 : Post-hoc Tukey table (gt object)
-# ------------------------------------------------------------------------------
-
-make_posthoc_table <- function(mods) {
-
-  emm_opts_backup <- emmeans::get_emm_option("pbkrtest.limit")
-  emmeans::emm_options(pbkrtest.limit = 1e6, lmerTest.limit = 1e6)
-  on.exit(emmeans::emm_options(pbkrtest.limit = emm_opts_backup), add = TRUE)
-
-  posthoc_tbl <- do.call(rbind, lapply(names(mods), function(nm) {
-
-    emm <- emmeans::emmeans(mods[[nm]], ~ species)
-    pw  <- as.data.frame(pairs(emm, adjust = "tukey"))
-
-    pw <- pw[!grepl("sp\\. X|sp\\.X|rodriguesii", pw$contrast, ignore.case = TRUE), ]
-
-    pw$var <- nm
-    pw$sig <- pw$p.value < 0.05
-
-    if ("df" %in% names(pw)) {
-      pw <- pw[, c("var", "contrast", "estimate", "SE", "df", "t.ratio", "p.value", "sig")]
-    } else {
-      pw$df <- NA_real_
-      pw    <- pw[, c("var", "contrast", "estimate", "SE", "df", "t.ratio", "p.value", "sig")]
-    }
-    pw
-  }))
-
-  posthoc_tbl <- posthoc_tbl %>%
-    mutate(
-      estimate = round(estimate, 3),
-      SE       = round(SE, 3),
-      df       = ifelse(is.na(df), "—", as.character(round(df, 1))),
-      t.ratio  = round(t.ratio, 3),
-      p.value  = signif(p.value, 3)
-    )
-
-  posthoc_tbl %>%
-    gt() %>%
-    tab_header(
-      title    = md("**Post-hoc contrasts (Tukey)**"),
-      subtitle = md("*Pairwise comparisons between species — linear mixed models (REML)*")
-    ) %>%
-    cols_label(
-      var      = "Variable",
-      contrast = "Contrast",
-      estimate = "Estimate",
-      SE       = "SE",
-      df       = "df",
-      t.ratio  = "t-ratio",
-      p.value  = "p (Tukey)",
-      sig      = "Sig."
-    ) %>%
-    tab_style(
-      style     = cell_text(weight = "bold"),
-      locations = cells_body(columns = p.value, rows = sig == TRUE)
-    ) %>%
-    cols_hide(columns = sig) %>%
-    tab_options(
-      table.font.size            = px(14),
-      heading.title.font.size    = px(20),
-      heading.subtitle.font.size = px(14),
-      table.width                = pct(100),
-      column_labels.font.weight  = "bold",
-      data_row.padding           = px(4)
     )
 }
 
@@ -464,168 +453,6 @@ make_species_ridgeline_plot_v2 <- function(df, letters_list,
 }
 
 # ------------------------------------------------------------------------------
-# 6 : PCA biplot
-# ------------------------------------------------------------------------------
-
-make_pca_plot <- function(pca_res) {
-
-  scores_df   <- pca_res$scores_df
-  loadings_df <- pca_res$loadings_df
-  var_exp     <- pca_res$var_exp
-
-  xlab <- paste0("PC1 (", round(var_exp["Proportion of Variance", "PC1"] * 100, 1), "%)")
-  ylab <- paste0("PC2 (", round(var_exp["Proportion of Variance", "PC2"] * 100, 1), "%)")
-
-  scale_factor <- min(
-    max(abs(scores_df$PC1)) / max(abs(loadings_df$PC1)),
-    max(abs(scores_df$PC2)) / max(abs(loadings_df$PC2))
-  ) * 0.75
-
-  loadings_scaled     <- loadings_df
-  loadings_scaled$PC1 <- loadings_df$PC1 * scale_factor
-  loadings_scaled$PC2 <- loadings_df$PC2 * scale_factor
-
-  var_labels_pca <- c(
-    density                   = "Density",
-    young_modulus             = "Ey",
-    ultimate_tensile_strength = "UTS",
-    maximum_strain       = "MD",
-    specific_modulus          = "Esp"
-  )
-  loadings_scaled$label <- var_labels_pca[loadings_scaled$variable]
-
-  ggplot(scores_df, aes(x = PC1, y = PC2, colour = species, fill = species)) +
-    stat_ellipse(geom = "polygon", alpha = 0.08, level = 0.95, type = "t", linewidth = 0.5) +
-    stat_ellipse(level = 0.95, type = "t", linewidth = 0.8, fill = NA) +
-    geom_point(size = 3, alpha = 0.75, shape = 16) +
-    geom_segment(
-      data = loadings_scaled,
-      aes(x = 0, y = 0, xend = PC1, yend = PC2),
-      arrow = arrow(length = unit(0.3, "cm"), type = "closed"),
-      colour = "grey20", linewidth = 0.8, inherit.aes = FALSE
-    ) +
-    ggrepel::geom_text_repel(
-      data = loadings_scaled,
-      aes(x = PC1 * 1.12, y = PC2 * 1.12, label = label),
-      colour = "grey20", size = 6, fontface = "bold",
-      inherit.aes = FALSE, max.overlaps = 20
-    ) +
-    geom_hline(yintercept = 0, linetype = "dotted", colour = "grey60") +
-    geom_vline(xintercept = 0, linetype = "dotted", colour = "grey60") +
-    scale_colour_manual(values = species_pal, name = "Species",
-                        labels = function(x) parse(text = species_labels_chr[x])) +
-    scale_fill_manual(  values = species_pal, name = "Species",
-                        labels = function(x) parse(text = species_labels_chr[x])) +
-    labs(x = xlab, y = ylab,
-         title    = "PCA — Mechanical variables",
-         subtitle = "95% confidence ellipses per species · arrows = loadings") +
-    theme_classic(base_size = 22) +
-    theme(
-      legend.position = "right",
-      legend.text     = element_text(size = 18, face = "italic"),
-      legend.title    = element_text(size = 20, face = "bold"),
-      axis.title      = element_text(size = 22, face = "bold"),
-      axis.text       = element_text(size = 18, family = "Courier"),
-      plot.title      = element_text(size = 26, face = "bold"),
-      plot.subtitle   = element_text(size = 16, colour = "grey40"),
-      panel.border    = element_rect(colour = "black", fill = NA, linewidth = 0.6),
-      plot.margin     = margin(t = 10, r = 20, b = 10, l = 10)
-    ) +
-    guides(
-      colour = guide_legend(override.aes = list(size = 4, alpha = 1)),
-      fill   = "none"
-    )
-}
-
-# ------------------------------------------------------------------------------
-# 7 : LDA scores + confusion matrix
-# ------------------------------------------------------------------------------
-
-make_lda_plot <- function(lda_res) {
-
-  scores_lda  <- lda_res$scores_lda
-  prop_trace  <- lda_res$prop_trace
-  taux_global <- lda_res$taux_global
-  conf_mat    <- lda_res$conf_mat
-
-  n_ld    <- ncol(scores_lda) - 3
-  has_ld2 <- n_ld >= 2
-
-  xlab <- paste0("LD1 (", round(prop_trace[1] * 100, 1), "%)")
-  ylab <- if (has_ld2) paste0("LD2 (", round(prop_trace[2] * 100, 1), "%)") else "LD2"
-
-  p_scores <- ggplot(
-    scores_lda,
-    aes(x = LD1, y = if (has_ld2) LD2 else 0,
-        colour = species, fill = species)
-  ) +
-    stat_ellipse(geom = "polygon", alpha = 0.08, level = 0.95, type = "t", linewidth = 0.5) +
-    stat_ellipse(level = 0.95, type = "t", linewidth = 0.8, fill = NA) +
-    geom_point(size = 3.5, alpha = 0.80, shape = 16) +
-    stat_summary(fun.x = mean, fun.y = mean, geom = "point",
-                 shape = 18, size = 7, colour = "black", alpha = 0.9) +
-    geom_hline(yintercept = 0, linetype = "dotted", colour = "grey60") +
-    geom_vline(xintercept = 0, linetype = "dotted", colour = "grey60") +
-    annotate("text", x = Inf, y = Inf,
-             label = paste0("LOO-CV reclassification: ",
-                            round(taux_global * 100, 1), "%"),
-             hjust = 1.05, vjust = 1.5, size = 6,
-             colour = "grey30", fontface = "bold", family = "Courier") +
-    scale_colour_manual(values = species_pal, name = "Species",
-                        labels = function(x) parse(text = species_labels_chr[x])) +
-    scale_fill_manual(  values = species_pal, name = "Species",
-                        labels = function(x) parse(text = species_labels_chr[x])) +
-    labs(x = xlab, y = ylab,
-         title    = "LDA — Linear Discriminant Analysis",
-         subtitle = "95% ellipses per species · diamond = centroid") +
-    theme_classic(base_size = 22) +
-    theme(
-      legend.position = "right",
-      legend.text     = element_text(size = 18, face = "italic"),
-      legend.title    = element_text(size = 20, face = "bold"),
-      axis.title      = element_text(size = 22, face = "bold"),
-      axis.text       = element_text(size = 18, family = "Courier"),
-      plot.title      = element_text(size = 26, face = "bold"),
-      plot.subtitle   = element_text(size = 16, colour = "grey40"),
-      panel.border    = element_rect(colour = "black", fill = NA, linewidth = 0.6),
-      plot.margin     = margin(t = 10, r = 20, b = 10, l = 10)
-    ) +
-    guides(colour = guide_legend(override.aes = list(size = 4, alpha = 1)), fill = "none")
-
-  conf_df <- as.data.frame(conf_mat)
-  names(conf_df) <- c("Observed", "Predicted", "Freq")
-  conf_df <- conf_df %>%
-    group_by(Observed) %>%
-    mutate(Prop = Freq / sum(Freq)) %>%
-    ungroup()
-
-  p_conf <- ggplot(conf_df, aes(x = Predicted, y = Observed, fill = Prop)) +
-    geom_tile(colour = "white", linewidth = 0.8) +
-    geom_text(aes(label = paste0(Freq, "\n(", round(Prop * 100), "%)")),
-              size = 5.5, colour = "grey10", family = "Courier") +
-    scale_fill_gradient(low = "white", high = "#2E86AB",
-                        name = "Proportion\nper species", labels = scales::percent) +
-    scale_x_discrete(labels = function(x) parse(text = species_labels_chr[as.character(x)])) +
-    scale_y_discrete( labels = function(x) parse(text = species_labels_chr[as.character(x)])) +
-    labs(x = "Predicted species", y = "Observed species",
-         title    = "Confusion matrix — LOO-CV",
-         subtitle = paste0("Overall accuracy: ", round(taux_global * 100, 1), "%")) +
-    theme_classic(base_size = 20) +
-    theme(
-      axis.text.x   = element_text(angle = 20, hjust = 0.5, face = "italic", size = 16),
-      axis.text.y   = element_text(face = "italic", size = 16),
-      axis.title    = element_text(size = 20, face = "bold"),
-      plot.title    = element_text(size = 22, face = "bold"),
-      plot.subtitle = element_text(size = 14, colour = "grey40"),
-      legend.text   = element_text(size = 14),
-      panel.border  = element_rect(colour = "black", fill = NA, linewidth = 0.6),
-      plot.margin   = margin(t = 10, r = 20, b = 10, l = 10)
-    )
-
-  list(p_scores = p_scores, p_conf = p_conf)
-}
-
-# ------------------------------------------------------------------------------
 # 8 : Individual export — one PNG per mechanical variable
 # ------------------------------------------------------------------------------
 
@@ -657,7 +484,7 @@ save_individual_plots <- function(mods, data_list, letters_list, export_dir,
     list(
       nm     = "maximum_strain",
       raw_df = data_list$maximum_strain,
-      back   = function(d) transform(d, response = d$maximum_strain / 100),
+      back   = function(d) transform(d, response = d$maximum_strain),   # already in %; do not re-divide
       ylab   = "maximum strain — MD (%)",
       file   = "PLOT_maximum_strain.png"
     ),
@@ -678,7 +505,7 @@ save_individual_plots <- function(mods, data_list, letters_list, export_dir,
     raw$species <- factor(as.character(raw$species),
                           levels = species_levels, ordered = TRUE)
 
-    # ── Tukey letters ────────────────────────────────────────────────────────
+    # ── post-hoc (M3) letters ────────────────────────────────────────────────
     ldf <- letters_list[[v$nm]]
     ldf$species <- factor(as.character(ldf$species),
                           levels = species_levels, ordered = TRUE)
@@ -728,10 +555,11 @@ save_individual_plots <- function(mods, data_list, letters_list, export_dir,
         colour = "black"
       ) +
 
-      # ── Tukey letters ────────────────────────────────────────────────────
+      # ── post-hoc (M3) letters ─────────────────────────────────────────────
       geom_text(
         data        = ldf,
-        aes(x = species, y = y, label = letters, colour = "black"),
+        aes(x = species, y = y, label = letters),
+        colour      = "black",
         inherit.aes = FALSE,
         size        = 16,
         fontface    = "bold",

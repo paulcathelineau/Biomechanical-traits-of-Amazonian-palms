@@ -8,8 +8,10 @@
 #       Read the morpho (sheet 1) and biomech (sheet 2) sheets, harmonise the
 #       palm identifiers, merge both tables -> one tidy data frame.
 #   prepare_intraspecific(xls_file, ...)
-#       Call prepare_data() then split it into one data frame per species
-#       (returned in `my_list`) with a sample-size summary.
+#       Call prepare_data(), apply the identified exclusions (same as
+#       main_interspecific.R PART 1: undetermined individuals dropped,
+#       truncated-tensile-test coupons NA'd), then split into one data frame
+#       per species (returned in `my_list`) with a sample-size summary.
 #   add_ont(df_sp, sp_name)
 #       Build the ontogenetic covariate `ont` (rachis length for paramaca,
 #       height otherwise), coercing the raw column to numeric.
@@ -82,6 +84,29 @@ prepare_intraspecific <- function(xls_file,
     scale_deformation   = scale_deformation,
     include_deformation = include_deformation
   )
+
+  # 1b) Identified exclusions -- propagated from the interspecific pipeline
+  #     (main_interspecific.R PART 1) so both analyses share one cleaned
+  #     dataset. --------------------------------------------------------
+  # Undetermined/unassigned individuals ("sp. X", "rodriguesii") carry no
+  # usable species identity for a within-species comparison.
+  df <- df |>
+    dplyr::filter(!grepl("sp\\. ?X|rodriguesii", as.character(species), ignore.case = TRUE)) |>
+    droplevels()
+
+  # Truncated tensile tests: these two coupons stopped before rupture (strain
+  # range < 0.002; the stress-strain curve never reached failure), so their
+  # tensile-derived values (Ey, UTS, strain at rupture, specific modulus) are
+  # invalid measurement errors. Density is a separate mass/volume measurement
+  # and is retained. Only the tensile traits are set to NA (then dropped
+  # per-trait by complete.cases downstream, in diagnostic_intra()).
+  bad_tensile_samples <- c("GALB_0126_3", "GALB_0116_1")
+  df <- df |>
+    dplyr::mutate(dplyr::across(
+      dplyr::any_of(c("young_modulus", "ultimate_tensile_strength",
+                      "maximum_strain", "specific_modulus")),
+      ~ ifelse(sample_id %in% bad_tensile_samples, NA_real_, .x)
+    ))
 
   # 2) One sub-dataset per species ----------------------------------
   my_list <- list(
